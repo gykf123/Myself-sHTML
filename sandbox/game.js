@@ -95,6 +95,10 @@
   // 角色模型：'steve' 宽手臂(4px/0.25格)，'alex' 细手臂(3px/0.1875格)。
   // MC 里这是皮肤自带属性，这里做成玩家可选，并随存档/联机一起同步。
   var skinModel = 'steve';
+  // 视角：默认第一人称，按 V 切第三人称。纯本地显示设置，随存档保存，不进联机包。
+  var thirdPerson = false;
+  var thirdDist = 4.2;
+  var localAvatar = null;   // 第三人称下显示的自己的方块人
   // 联机时皮肤数据上限：128×128 高清皮肤 dataURL 常在 15~30KB，20KB 会误伤。
   // 中继的单条消息上限是 64KB，留足余量取 56KB（含 hi/位置包里的其它字段）。
   var SKIN_NET_MAX = 56 * 1024;
@@ -1362,6 +1366,7 @@
       }
       if (e.code === 'KeyE') { document.getElementById('btnBag').click(); return; }
       if (e.code === 'KeyF' && !e.repeat) { toggleFly(); return; }
+      if (e.code === 'KeyV' && !e.repeat) { toggleThirdPerson(); return; }
       if (e.code === 'Space') { input.jump = true; e.preventDefault(); return; }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { input.run = true; return; }
       if (e.code === 'ControlLeft' || e.code === 'KeyC') { input.sneak = true; return; }
@@ -1446,8 +1451,14 @@
   var MINE_TICK = 0.25;
   var attackCd = 0;         // 挥击冷却：按住摧毁键打生物时按节奏连击，不会一帧一刀
 
+  function aimOrigin() {
+    // 第三人称镜头在身后，挖掘/放置仍从玩家眼睛发出，不然会挖到背后
+    return thirdPerson
+      ? new THREE.Vector3(P.pos.x, P.pos.y + eyeNow, P.pos.z)
+      : camera.position;
+  }
   function currentHit() {
-    return raycast(camera.position, cameraDir(), 6.5);
+    return raycast(aimOrigin(), cameraDir(), 6.5);
   }
 
   function mineReset() {
@@ -2119,7 +2130,7 @@
 
   // 只找目标、不产生伤害：挖掘循环用它判断「这一下该打怪还是挖方块」
   function attackTarget() {
-    var origin = camera.position.clone();
+    var origin = aimOrigin();
     var dir = cameraDir();
     var best = null, bestD = 1e9;
     for (var i = 0; i < mobs.length; i++) {
@@ -2722,7 +2733,30 @@
     }
     var bob = (!P.fly && P.onGround && stickLen > 0.3) ? Math.sin(walkBob) * 0.009 : 0;
 
-    camera.position.set(P.pos.x, P.pos.y + eyeNow, P.pos.z);
+    if (thirdPerson && !睡觉动画) {
+      var dir = cameraDir();
+      var back = new THREE.Vector3(-dir.x, 0, -dir.z);
+      if (back.lengthSq() < 1e-6) back.set(Math.sin(P.yaw), 0, Math.cos(P.yaw));
+      back.normalize();
+      var dist = thirdDist;
+      // 背后贴墙就把镜头拉近，别穿到墙里
+      for (var d = 0.6; d <= thirdDist; d += 0.4) {
+        var bx = P.pos.x + back.x * d;
+        var by = P.pos.y + eyeNow - dir.y * d * 0.35;
+        var bz = P.pos.z + back.z * d;
+        if (getBlock(Math.floor(bx), Math.floor(by), Math.floor(bz))) {
+          dist = Math.max(0.8, d - 0.5);
+          break;
+        }
+      }
+      camera.position.set(
+        P.pos.x + back.x * dist,
+        P.pos.y + eyeNow + 0.35 - dir.y * dist * 0.35,
+        P.pos.z + back.z * dist
+      );
+    } else {
+      camera.position.set(P.pos.x, P.pos.y + eyeNow, P.pos.z);
+    }
     camera.rotation.set(P.pitch, P.yaw, bob);
   }
 
@@ -3455,6 +3489,7 @@
           : '已导入 MC 皮肤');
       }
       renderSkinGrid();
+      refreshLocalAvatar();
       return true;
     };
     img.onerror = function () {
@@ -3636,6 +3671,7 @@
         seedText: WORLD.seedText,
         skin: { mode: skin.mode, i: skin.i, data: skin.data },
         skinModel: skinModel,
+        third: thirdPerson ? 1 : 0,
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
       };
@@ -3675,6 +3711,7 @@
       skinId = skin.i;
       // 角色模型随存档走：旧档没有这个字段，默认史蒂夫
       skinModel = (obj.skinModel === 'alex') ? 'alex' : 'steve';
+      thirdPerson = !!obj.third;
       setViewArmModel(skinModel);
       renderSkinModel();
       if (typeof obj.tod === 'number' && obj.tod >= 0 && obj.tod < 1) tod = obj.tod;
@@ -3739,6 +3776,7 @@
       for (var k = 0; k < cards.length; k++) cards[k].classList.toggle('sel', +cards[k].getAttribute('data-s') === skinId);
     }
     showTip('皮肤已换成：' + SKINS[skinId].name);
+    refreshLocalAvatar();
   }
 
   // MC 原版两种手臂：Steve 4px(0.25 格)，Alex 3px(0.1875 格)
@@ -3775,6 +3813,35 @@
     saveDirty = true;
     skinBurst = 4;
     if (!silent) showTip(skinModel === 'alex' ? '已切到艾利克斯模型（细手臂）' : '已切到史蒂夫模型（宽手臂）');
+    refreshLocalAvatar();
+  }
+
+  // 第三人称里显示自己的方块人：复用远端玩家的模型，但不进 NET.peers，也不挂名牌
+  function ensureLocalAvatar() {
+    if (!localAvatar) {
+      localAvatar = makeAvatar(1, '', skinId, skinModel);   // id 只用来选默认衣服色
+      localAvatar.tag.visible = false;
+      localAvatar.g.visible = false;
+    }
+    return localAvatar;
+  }
+
+  function refreshLocalAvatar() {
+    var a = ensureLocalAvatar();
+    if (a.model !== skinModel) setAvatarModel(a, skinModel);
+    if (skin.mode === 'png' && skinMats) applySkinMatsToAvatar(a, skinMats);
+    else resetAvatarMats(a);
+    if (skin.mode !== 'png' && SKINS[skinId] && a.cloth) {
+      a.cloth.color.setHex(SKINS[skinId].color);
+    }
+  }
+
+  function toggleThirdPerson(force) {
+    thirdPerson = (force === undefined) ? !thirdPerson : !!force;
+    if (thirdPerson) refreshLocalAvatar();
+    showTip(thirdPerson ? '第三人称视角 · 再按 V 切回第一人称' : '第一人称视角 · 按 V 切第三人称');
+    saveDirty = true;
+    return thirdPerson;
   }
 
   function applySeed(text, regen) {
@@ -4587,6 +4654,23 @@
     var sw = Math.sin(swingT * Math.PI);
     var sp = Math.hypot(P.vel.x, P.vel.z);
     walkPhase += dt * (4 + sp * 1.6);
+
+    // 第三人称：收起第一人称手臂，显示自己的方块人并跟着走路摆臂
+    armPivot.visible = !thirdPerson;
+    if (localAvatar) {
+      var showMe = thirdPerson && input.started && !睡觉动画 && !dead;
+      localAvatar.g.visible = showMe;
+      if (showMe) {
+        localAvatar.g.position.copy(P.pos);
+        localAvatar.g.rotation.y = P.yaw;
+        var msw = Math.sin(walkPhase) * (sp > 0.35 ? 0.55 : 0.04);
+        localAvatar.armL.rotation.x = -msw * 0.75;
+        localAvatar.armR.rotation.x = msw * 0.75;
+        localAvatar.legL.rotation.x = msw;
+        localAvatar.legR.rotation.x = -msw;
+      }
+    }
+
     updateHeld();
     armPivot.rotation.x = 0.06 + sw * 0.5;
     // 视图模型用 NDC 反算相机局部坐标：宽高比怎么变都钉在同一块屏幕位置，
@@ -4817,6 +4901,31 @@
     },
     // 调试/自动化：读远端玩家当前模型
     peerModel: function (id) { return NET.peers[id] ? NET.peers[id].model : ''; },
+    // 调试/自动化：第三人称开关与镜头位置
+    thirdPerson: function (v) {
+      if (v !== undefined) toggleThirdPerson(!!v);
+      return thirdPerson;
+    },
+    aimOrigin: function () {
+      var o = aimOrigin();
+      return [o.x, o.y, o.z];
+    },
+    cameraInfo: function () {
+      return {
+        pos: [camera.position.x, camera.position.y, camera.position.z],
+        player: [P.pos.x, P.pos.y, P.pos.z],
+        dist: Math.hypot(camera.position.x - P.pos.x, camera.position.z - P.pos.z),
+        armVisible: !!armPivot.visible
+      };
+    },
+    localAvatar: function () {
+      if (!localAvatar) return null;
+      return {
+        visible: localAvatar.g.visible, model: localAvatar.model,
+        pos: [localAvatar.g.position.x, localAvatar.g.position.y, localAvatar.g.position.z],
+        armW: localAvatar.armL.userData.mesh.geometry.parameters.width
+      };
+    },
     applySkin: function (d) { return applySkinTexture(d); },
     // 调试用：皮肤规格。检查尺寸是否接受，以及 UV 缩放倍率
     skinSpec: function (w, h) {
