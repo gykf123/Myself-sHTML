@@ -582,11 +582,14 @@
     <input id="seedInput" maxlength="32" placeholder="世界种子，例如 FESUI" spellcheck="false">
     <div class="world-btns">
       <button class="go" id="seedApply">应用种子并重建</button>
-      <button id="saveExport">导出存档</button>
-      <button id="saveImport">导入存档</button>
+      <button id="saveExport">导出到文本</button>
+      <button id="saveExportFile">导出为文件</button>
+      <button id="saveImport">从文本导入</button>
+      <button id="saveImportFile">从文件导入</button>
       <button id="worldClose">关闭</button>
     </div>
-    <textarea id="saveText" placeholder="存档文本会显示在这里；导入时把文本粘进来" spellcheck="false"></textarea>
+    <input type="file" id="saveFile" accept=".json,.txt,application/json,text/plain" style="display:none">
+    <textarea id="saveText" placeholder="存档文本会显示在这里；也可以直接导出成 .json 文件" spellcheck="false"></textarea>
   </div>
 </div>
 
@@ -719,7 +722,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261129j"></script>
+<script src="game.js?v=20261129k"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

@@ -3230,6 +3230,36 @@
     var ta = document.getElementById('saveText');
     importSave(ta ? ta.value : '');
   });
+  var saveFileEl = document.getElementById('saveFile');
+  var saveExportFile = document.getElementById('saveExportFile');
+  if (saveExportFile) saveExportFile.addEventListener('click', function () {
+    var raw = exportSave();
+    if (!raw) { showTip('还没有可导出的存档'); return; }
+    try {
+      var blob = new Blob([raw], { type: 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '小小沙盒存档-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showTip('存档已导出到文件');
+    } catch (e) { showTip('导出失败：' + e.message); }
+  });
+  var saveImportFile = document.getElementById('saveImportFile');
+  if (saveImportFile) saveImportFile.addEventListener('click', function () {
+    if (saveFileEl) { saveFileEl.value = ''; saveFileEl.click(); }
+  });
+  if (saveFileEl) saveFileEl.addEventListener('change', function () {
+    var f = saveFileEl.files && saveFileEl.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { importSave(String(reader.result || '')); };
+    reader.onerror = function () { showTip('读文件失败'); };
+    reader.readAsText(f, 'utf-8');
+  });
 
   var chatBox = document.getElementById('chatBox');
   var chatInput = document.getElementById('chatInput');
