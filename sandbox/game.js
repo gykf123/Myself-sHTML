@@ -3038,6 +3038,126 @@
       var box = document.getElementById(id);
       if (box) box.innerHTML = h;
     });
+    renderCraftGrid();
+  }
+
+  /* ---------- MC 风格 3×3 合成网格 ---------- */
+  // 有 shape 的是原版摆法（相对位置一致即可，允许在网格里平移）；
+  // 没 shape 的是无序配方，和旧快捷合成一致。
+  var GRID_RECIPES = [
+    { out: [7, 4], need: [[5, 1]], desc: '原木 → 木板' },
+    { out: [16, 4], shape: ['X', 'X'], key: { X: 7 }, desc: '木板竖排 → 木棍' },
+    { out: [15, 1], shape: ['XX', 'XX'], key: { X: 7 }, desc: '2×2 木板 → 工作台' },
+    { out: [17, 1], shape: ['XXX', ' S ', ' S '], key: { X: 7, S: 16 }, desc: '木镐' },
+    { out: [18, 1], shape: ['XXX', ' S ', ' S '], key: { X: 9, S: 16 }, desc: '石镐' },
+    { out: [25, 1], shape: ['XXX', ' S ', ' S '], key: { X: 23, S: 16 }, desc: '钻石镐' },
+    { out: [28, 1], shape: ['XX', 'SX', 'S '], key: { X: 22, S: 16 }, desc: '铁斧' },
+    { out: [21, 1], need: [[20, 1], [7, 1]], desc: '烤肉' },
+    { out: [27, 1], shape: ['XXX', 'YYY'], key: { X: 6, Y: 7 }, desc: '床' },
+    { out: [29, 1], shape: ['XX', 'XX'], key: { X: 7 }, desc: '木门' }
+  ];
+  var craftGrid = [null, null, null, null, null, null, null, null, null];
+
+  function gridItems() {
+    var cells = [];
+    for (var i = 0; i < 9; i++) {
+      if (craftGrid[i]) cells.push({ r: Math.floor(i / 3), c: i % 3, id: craftGrid[i].id });
+    }
+    return cells;
+  }
+  // 把占位坐标归一化，配方平移到网格任意位置都能匹配
+  function normCells(cells) {
+    var mr = 9, mc = 9, i;
+    for (i = 0; i < cells.length; i++) {
+      mr = Math.min(mr, cells[i].r); mc = Math.min(mc, cells[i].c);
+    }
+    return cells.map(function (x) { return (x.r - mr) + ',' + (x.c - mc) + ':' + x.id; }).sort();
+  }
+  function gridRecipe() {
+    var cells = gridItems();
+    if (!cells.length) return null;
+    var have = normCells(cells), idCount = {};
+    for (var k = 0; k < cells.length; k++) idCount[cells[k].id] = (idCount[cells[k].id] || 0) + 1;
+    for (var i = 0; i < GRID_RECIPES.length; i++) {
+      var r = GRID_RECIPES[i], ok = true;
+      if (r.shape) {
+        var want = [];
+        for (var y = 0; y < r.shape.length; y++) {
+          for (var x = 0; x < r.shape[y].length; x++) {
+            var ch = r.shape[y].charAt(x);
+            if (ch !== ' ' && r.key[ch]) want.push({ r: y, c: x, id: r.key[ch] });
+          }
+        }
+        var a = normCells(want);
+        ok = a.length === have.length;
+        for (var j = 0; ok && j < a.length; j++) if (a[j] !== have[j]) ok = false;
+      } else {
+        for (var n = 0; n < r.need.length; n++) {
+          if (idCount[r.need[n][0]] !== r.need[n][1]) { ok = false; break; }
+        }
+        if (ok) {
+          var total = 0;
+          for (var d in idCount) total += idCount[d];
+          for (var m = 0; m < r.need.length; m++) total -= r.need[m][1];
+          if (total !== 0) ok = false;
+        }
+      }
+      if (ok) return r;
+    }
+    return null;
+  }
+  function renderCraftGrid() {
+    var r = gridRecipe();
+    [['craftGrid', 'craftOut'], ['bagCraftGrid', 'bagCraftOut']].forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      if (!el) return;
+      var h = '';
+      for (var i = 0; i < 9; i++) {
+        var c = craftGrid[i];
+        h += '<button class="cslot" data-c="' + i + '" title="' + (c ? itemName(c.id) : '空格') + '">' +
+          (c ? '<img src="' + iconURL(c.id) + '">' : '') + '</button>';
+      }
+      el.innerHTML = h;
+      var out = document.getElementById(pair[1]);
+      if (out) out.innerHTML = r
+        ? '<button class="cslot out" data-out="1" title="点击取出成品"><img src="' + iconURL(r.out[0]) + '"><b>' + r.out[1] + '</b></button>'
+        : '<div class="cslot out"></div>';
+    });
+  }
+  function gridPut(i) {
+    if (i < 0 || i > 8) return;
+    if (craftGrid[i]) { gridTake(i); return; }
+    var id = selectedId();
+    if (!id) { showTip('先选中背包里的材料，再点格子'); return; }
+    if (!takeItems(id, 1)) { showTip('材料不够'); return; }
+    craftGrid[i] = { id: id, n: 1 };
+    saveDirty = true;
+    renderHotbar();
+    if (!bagEl.classList.contains('hide')) renderBag();
+    renderCraftGrid();
+    sfx(480, 0.04, 'square', 0.05);
+  }
+  function gridTake(i) {
+    if (i < 0 || i > 8 || !craftGrid[i]) return;
+    addItem(craftGrid[i].id, 1);
+    craftGrid[i] = null;
+    saveDirty = true;
+    renderHotbar();
+    if (!bagEl.classList.contains('hide')) renderBag();
+    renderCraftGrid();
+  }
+  function gridCraft() {
+    var r = gridRecipe();
+    if (!r) { showTip('摆放方式不对，没有可合成的配方'); return false; }
+    for (var i = 0; i < 9; i++) craftGrid[i] = null;   // 材料在放入格子时已从背包扣除
+    addItem(r.out[0], r.out[1]);
+    saveDirty = true;
+    renderHotbar();
+    if (!bagEl.classList.contains('hide')) renderBag();
+    renderCraft();
+    showTip('合成：' + itemName(r.out[0]) + ' ×' + r.out[1]);
+    sfx(620, 0.08, 'triangle', 0.08);
+    return true;
   }
 
   var statsEl = document.getElementById('stats');
@@ -3301,6 +3421,29 @@
   }
   bindRecipeList('recipeList');
   bindRecipeList('bagRecipeList');
+  // 合成网格：左键放/取，右键取回；点成品合成
+  ['craftGrid', 'bagCraftGrid'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      var b = e.target;
+      while (b && b !== el && b.getAttribute('data-c') === null) b = b.parentNode;
+      if (b && b.getAttribute && b.getAttribute('data-c') !== null) gridPut(+b.getAttribute('data-c'));
+    });
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var b = e.target;
+      while (b && b !== el && b.getAttribute('data-c') === null) b = b.parentNode;
+      if (b && b.getAttribute && b.getAttribute('data-c') !== null) gridTake(+b.getAttribute('data-c'));
+    });
+  });
+  ['craftOut', 'bagCraftOut'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-out]')) gridCraft();
+    });
+  });
 
   // 背包「物品 / 合成」分页
   var bagTabs = document.querySelectorAll('.bag-tab');
@@ -5002,6 +5145,24 @@
     setSeed: function (t, regen) { applySeed(t, regen !== false); return WORLD.seedText; },
     craft: function (i) { craftRecipe(i); return inv.map(function (x) { return x ? [x.id, x.n] : 0; }); },
     recipes: function () { return RECIPES; },
+    // 调试/自动化：3×3 合成网格
+    craftCell: function (i) { return craftGrid[i] ? craftGrid[i].id : 0; },
+    craftGridPut: function (i, id) {
+      if (typeof id === 'number' && id > 0) {
+        if (craftGrid[i]) gridTake(i);
+        addItem(id, 1);
+        for (var s = 0; s < 9; s++) {
+          if (inv[s] && inv[s].id === id) { selectHotbar(s); break; }
+        }
+      }
+      gridPut(i);
+      return gridRecipe() ? gridRecipe().out.slice() : null;
+    },
+    craftGridOut: function () { var r = gridRecipe(); return r ? r.out.slice() : null; },
+    craftGridMake: function () { return gridCraft(); },
+    craftGridClear: function () {
+      for (var i = 0; i < 9; i++) if (craftGrid[i]) gridTake(i);
+    },
     skin: function (i) {
       if (i !== undefined) setSkin(i);
       return { mode: skin.mode, i: skin.i, id: skinId, data: skin.data, model: skinModel };

@@ -293,6 +293,18 @@
   .recipe button{flex:none;padding:8px 12px;border:none;border-radius:8px;font-size:12px;font-weight:700;
     color:#08210c;background:linear-gradient(180deg,#9ee87a,#5cb43c);font-family:inherit}
   .recipe button:disabled{background:rgba(255,255,255,.1);color:#7f93a6;cursor:default}
+  /* MC 风格 3×3 合成网格 */
+  .craft-top{display:flex;align-items:center;gap:14px;padding:8px 10px;border-radius:10px;
+    background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.14)}
+  .craft-grid{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:3px}
+  .craft-arrow{font-size:20px;color:#c8f0a8}
+  .craft-result{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:10.5px;color:#8fa4b8}
+  .cslot{width:44px;height:44px;padding:0;border:1px solid rgba(255,255,255,.18);border-radius:4px;
+    background:rgba(255,255,255,.05);position:relative;cursor:pointer}
+  .cslot img{width:100%;height:100%;image-rendering:pixelated;display:block}
+  .cslot.out{background:rgba(142,224,106,.08);border-color:rgba(142,224,106,.45);cursor:pointer}
+  .cslot.out b{position:absolute;right:2px;bottom:0;font-size:10px;color:#fff;text-shadow:0 1px 2px #000}
+  .craft-hint{font-size:10.5px;color:#8fa4b8;line-height:1.5}
   /* 背包内的「物品 / 合成」分页，合成不再单独占一个按钮 */
   .bag-tabs{display:flex;gap:6px;margin:2px 0 8px}
   .bag-tab{flex:1;padding:7px 0;border:1px solid rgba(255,255,255,.14);border-radius:8px;
@@ -569,7 +581,14 @@
       <div class="bag-hot" id="bagHot"></div>
     </div>
     <div id="bagCraft" class="hide">
-      <div class="bag-sub">合成 · 点一下就合成，材料从背包扣</div>
+      <div class="bag-sub">合成 · 按原版摆法放入网格</div>
+      <div class="craft-top">
+        <div class="craft-grid" id="bagCraftGrid"></div>
+        <div class="craft-arrow">→</div>
+        <div class="craft-result"><div id="bagCraftOut"></div>成品</div>
+      </div>
+      <div class="craft-hint">先选中材料，再点格子放入；点已放的格子或右键取回。点成品合成。</div>
+      <div class="bag-sub">快捷合成（不用摆格子）</div>
       <div class="recipe-list" id="bagRecipeList"></div>
     </div>
     <button class="bag-close" id="bagClose">关 闭</button>
@@ -579,8 +598,14 @@
 <div class="overlay hide" id="craft">
   <div class="panel craft-panel">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <b style="font-size:15px">合成台</b><span style="font-size:11px;color:#8fa4b8">点一下就合成 · 材料从背包扣</span>
+      <b style="font-size:15px">合成台</b><span style="font-size:11px;color:#8fa4b8">按我的世界的摆法合成</span>
     </div>
+    <div class="craft-top">
+      <div class="craft-grid" id="craftGrid"></div>
+      <div class="craft-arrow">→</div>
+      <div class="craft-result"><div id="craftOut"></div>成品</div>
+    </div>
+    <div class="craft-hint">先选中材料，再点格子放入；点已放的格子或右键取回。点成品合成。</div>
     <div id="recipeList"></div>
     <button class="bag-close" id="craftClose">关 闭</button>
   </div>
@@ -753,7 +778,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261129z"></script>
+<script src="game.js?v=20261129za"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。
