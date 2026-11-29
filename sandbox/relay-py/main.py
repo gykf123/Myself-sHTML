@@ -163,6 +163,10 @@ async def 握手(连接, 房间, m):
     想当房主 = bool(m.get("host"))
 
     if 想当房主:
+        # 公开展示：房主握手时带 pub:1 才会出现在 /rooms 公共列表（客户端侧只对管理员展示开关）
+        房间["public"] = bool(m.get("pub"))
+
+    if 想当房主:
         if not 房间["host"] or 房间["host"]["closed"]:
             if not 房间["host_key"]:
                 房间["host_key"] = 密钥
@@ -366,6 +370,23 @@ async def healthz(request):
     })
 
 
+async def rooms(request):
+    """公共房间列表：只列房主勾了「对外公开展示」的房间，供大厅展示"""
+    out = []
+    for r in 房间表.values():
+        if not r.get("public"):
+            continue
+        host = r.get("host")
+        out.append({
+            "room": r["code"],
+            "host": (host["name"] if host and not host["closed"] else "") or "?",
+            "n": len([c for c in r["members"] if not c["closed"]]),
+            "max": 配置["每房人数上限"],
+        })
+    out.sort(key=lambda x: -x["n"])
+    return web.json_response({"rooms": out}, headers={"Access-Control-Allow-Origin": "*"})
+
+
 async def index(request):
     return web.Response(
         text="小小沙盒中继在线\n健康检查：/healthz\n连接：wss://本域名/room/房间码\n",
@@ -376,6 +397,7 @@ def main():
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/healthz", healthz)
+    app.router.add_get("/rooms", rooms)
     # 兼容 /room/CODE 和 /room/CODE/（Node 版两种都收）
     app.router.add_get("/room/{code}", ws_handler)
     app.router.add_get("/room/{code}/", ws_handler)

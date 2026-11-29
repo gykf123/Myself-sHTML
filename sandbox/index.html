@@ -654,6 +654,12 @@
       <div class="netrow"><span>昵称</span><input id="netName" maxlength="10" placeholder="玩家"></div>
       <div class="netrow"><span>中继</span><input id="netRelay" placeholder="wss://game.fesui.是.gay" spellcheck="false" value="wss://game.fesui.xn--0iv.gay"></div>
       <button class="netgo" id="netWanHost">创建房间</button>
+      <!-- 管理员专属：房间对外公开展示 -->
+      <label id="netPubRow" class="hide" style="display:flex;gap:7px;align-items:center;font-size:12px;color:#8fa4b8;margin:7px 2px 0;cursor:pointer">
+        <input type="checkbox" id="netPub" style="accent-color:#7cc255"> 对外公开展示（房间会出现在公共大厅）
+      </label>
+      <div class="nethr hide" id="netPubHr"><span>公共房间</span><button id="netPubRefresh" style="font-size:11px;padding:4px 10px">刷新</button></div>
+      <div class="netrooms hide" id="netPubRooms"></div>
       <div class="nethr"><span>加入别人的房间</span></div>
       <div class="netrow">
         <input id="netCode" placeholder="6 位房间码" maxlength="12" spellcheck="false" autocomplete="off">
@@ -692,6 +698,16 @@
     </div>
 
     <button id="netBack" style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#cfe0ee;font-size:13px">关闭</button>
+    <div style="text-align:right;margin-top:10px"><a href="javascript:void(0)" id="netAdmin" style="font-size:11px;color:#4d6478">管理员登录</a></div>
+  </div>
+</div>
+
+<!-- 存档选择：点开始游戏后先选槽位，最多 4 个，另含旧自动存档 -->
+<div class="overlay hide" id="slots">
+  <div class="panel" style="max-width:420px">
+    <div style="font-size:16px;font-weight:700;margin-bottom:12px">选择存档</div>
+    <div id="slotList" style="display:flex;flex-direction:column;gap:8px"></div>
+    <button id="slotsBack" style="margin-top:14px;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#cfe0ee;font-size:13px;width:100%">返回</button>
   </div>
 </div>
 
@@ -702,7 +718,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261129b"></script>
+<script src="game.js?v=20261129d"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

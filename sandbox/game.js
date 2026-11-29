@@ -3114,6 +3114,15 @@
 
   /* ===================== 13. 存档 ===================== */
   var SAVE_KEY = 'mcblocks_save_v1';
+  /* 多存档槽位：点「开始游戏」先选槽。SAVE_KEY 仍是活动档的镜像（联机/测试读它不变），
+     每个槽另存一份在 slotKey(i)，元信息（种子/时间）记在 SLOT_META_KEY */
+  var 存档槽上限 = 4;
+  var SLOT_META_KEY = 'mcblocks_slots';
+  var activeSlot = 0;          // 0 = 旧默认档，1..4 = 多存档槽
+  function slotKey(i) { return 'mcblocks_save_v1_s' + i; }
+  function slotMeta() {
+    try { return JSON.parse(localStorage.getItem(SLOT_META_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
 
   function saveGame() {
     try {
@@ -3139,6 +3148,15 @@
         ach: achGot
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(obj));
+      // 同步写入当前槽位并记元信息
+      if (activeSlot > 0) {
+        try {
+          localStorage.setItem(slotKey(activeSlot), JSON.stringify(obj));
+          var meta = slotMeta();
+          meta[activeSlot] = { seed: WORLD.seedText, ts: Date.now() };
+          localStorage.setItem(SLOT_META_KEY, JSON.stringify(meta));
+        } catch (e) { }
+      }
       saveDirty = false;
     } catch (e) { }
   }
@@ -3186,7 +3204,15 @@
   }
 
   function resetWorld() {
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
+    try {
+      localStorage.removeItem(SAVE_KEY);
+      if (activeSlot > 0) {
+        localStorage.removeItem(slotKey(activeSlot));
+        var meta = slotMeta();
+        delete meta[activeSlot];
+        localStorage.setItem(SLOT_META_KEY, JSON.stringify(meta));
+      }
+    } catch (e) { }
     edits.clear();
     chunks.forEach(function (c) { disposeChunk(c); });
     chunks.clear();
@@ -3652,7 +3678,7 @@
     NET.chain = urls;
     NET.chainIdx = 0;
     NET.welcomed = false;
-    netConnect(urls[0], name, asHost);
+    netConnect(netRoomUrl(urls[0], NET.room), name, asHost);
   }
 
   function netChainNext() {
@@ -3661,7 +3687,7 @@
     NET.welcomed = false;
     NET.retry = 0;
     showTip('中继连不上，换下一个试试…');
-    netConnect(NET.chain[NET.chainIdx], NET.myName, NET.host);
+    netConnect(netRoomUrl(NET.chain[NET.chainIdx], NET.room), NET.myName, NET.host);
     return true;
   }
 
@@ -3675,7 +3701,8 @@
       skinBurst = 4;
       netSend({
         t: 'hi', name: name, host: asHost ? 1 : 0, key: NET.key || '',
-        skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText
+        skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText,
+        pub: NET.pub ? 1 : 0
       });
       if (NET.connT) clearInterval(NET.connT);
       NET.connT = setInterval(function () {
@@ -4165,12 +4192,93 @@
     eatState: function () { return { t: eatT, need: 触摸设备 ? EAT_TIME_TOUCH : EAT_TIME_FULL }; }
   };
 
-  document.getElementById('btnStart').addEventListener('click', function () {
+  var startedReal = false;
+  function 开始进游戏() {
+    if (startedReal) return;
+    startedReal = true;
     initAudio();
     document.getElementById('start').classList.add('hide');
+    var 槽面板 = document.getElementById('slots');
+    if (槽面板) 槽面板.classList.add('hide');
     input.started = true;
     clock.getDelta();
     showTip('拖动画面转视角，左下摇杆移动');
+  }
+
+  /* 存档选择：渲染 4 个槽位 + 旧自动存档；点槽位把它镜像到 SAVE_KEY 再进游戏 */
+  function renderSlots() {
+    var list = document.getElementById('slotList');
+    if (!list) { 开始进游戏(); return; }
+    var meta = slotMeta();
+    function 格式时间(ts) {
+      if (!ts) return '';
+      var d = new Date(ts);
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+    var html = '';
+    var legacy = null;
+    try { legacy = localStorage.getItem(SAVE_KEY); } catch (e) { }
+    if (legacy) {
+      html += '<button class="slot-item" data-s="0" style="padding:11px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#cfe0ee;text-align:left;font-size:13px">'
+        + '继续上次的世界<span style="color:#8fa4b8">（自动存档）</span></button>';
+    }
+    for (var i = 1; i <= 存档槽上限; i++) {
+      var raw = null;
+      try { raw = localStorage.getItem(slotKey(i)); } catch (e) { }
+      var m = meta[i] || {};
+      var 标签 = raw
+        ? '<b>世界 ' + i + '</b> · ' + (m.seed || '未知种子') + (m.ts ? ' · ' + 格式时间(m.ts) : '')
+        : '<b>新世界 ' + i + '</b><span style="color:#8fa4b8">（从头开始）</span>';
+      html += '<div style="display:flex;gap:8px;align-items:stretch">'
+        + '<button class="slot-item" data-s="' + i + '" style="flex:1;padding:11px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#cfe0ee;text-align:left;font-size:13px;cursor:pointer">' + 标签 + '</button>'
+        + (raw ? '<button class="slot-del" data-d="' + i + '" style="padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#e08585;font-size:12px;cursor:pointer">删</button>' : '')
+        + '</div>';
+    }
+    list.innerHTML = html;
+    Array.prototype.forEach.call(list.querySelectorAll('.slot-item'), function (b) {
+      b.addEventListener('click', function () {
+        var s = +b.getAttribute('data-s');
+        activeSlot = s;
+        try {
+          if (s > 0) {
+            var raw = localStorage.getItem(slotKey(s));
+            if (raw) localStorage.setItem(SAVE_KEY, raw);
+            else localStorage.removeItem(SAVE_KEY);
+          }
+          // 槽 0：继续旧档，SAVE_KEY 原样不动
+        } catch (e) { }
+        开始进游戏();
+      });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('.slot-del'), function (b) {
+      b.addEventListener('click', function () {
+        var s = +b.getAttribute('data-d');
+        if (!confirm('确定删除世界 ' + s + ' 吗？删了就找不回来了。')) return;
+        try {
+          localStorage.removeItem(slotKey(s));
+          var m2 = slotMeta();
+          delete m2[s];
+          localStorage.setItem(SLOT_META_KEY, JSON.stringify(m2));
+        } catch (e) { }
+        renderSlots();
+      });
+    });
+  }
+
+  var slotOverlay = document.getElementById('slots');
+  document.getElementById('btnStart').addEventListener('click', function () {
+    initAudio();
+    // 点「开始游戏」先进存档选择；没有面板兜底时才直接进
+    if (slotOverlay) {
+      renderSlots();
+      slotOverlay.classList.remove('hide');
+    } else {
+      开始进游戏();
+    }
+  });
+  var slotsBack = document.getElementById('slotsBack');
+  if (slotsBack) slotsBack.addEventListener('click', function () {
+    if (slotOverlay) slotOverlay.classList.add('hide');
   });
 
   /* ---------- 联机 UI ---------- */
@@ -4232,6 +4340,7 @@
     if (!netOverlayEl) return;
     netOverlayEl.classList.remove('hide');
     netSwitchMode(NET.uiMode || 'wan');
+    渲染管理员UI();
   }
 
   function netEnterWorld() {
@@ -4274,13 +4383,76 @@
   /* 公网：开房 */
   var netWanHost = document.getElementById('netWanHost');
   if (netWanHost) netWanHost.addEventListener('click', function () {
+    window.__hostClicked = (window.__hostClicked || 0) + 1;
     if (!netGatePass()) return;
     var 址 = netRelayValue();
     if (!址) { showTip('请先填中继地址'); return; }
+    var pubCb = document.getElementById('netPub');
+    NET.pub = !!(pubCb && pubCb.checked);
     netEnterWorld();
     netStartPublic(netNameValue(), 址);
-    showTip('正在创建房间…');
+    showTip(NET.pub ? '正在创建公开房间…' : '正在创建房间…');
   });
+
+  /* ---------- 管理员：公共房间大厅 ---------- */
+  var ADMIN_KEY = 'mcblocks_admin';
+  function isAdmin() {
+    try { return localStorage.getItem(ADMIN_KEY) === '1'; } catch (e) { return false; }
+  }
+  function 渲染管理员UI() {
+    var on = isAdmin();
+    ['netPubRow', 'netPubHr', 'netPubRooms'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.classList[on ? 'remove' : 'add']('hide');
+    });
+    if (on) 拉公共房间();
+  }
+  function 拉公共房间() {
+    var box = document.getElementById('netPubRooms');
+    if (!box || !isAdmin()) return;
+    var 址 = netTrimRelay(netRelayValue()) || RELAY_CHAIN[0];
+    // fetch 不认 ws/wss，转成 http/https
+    var url = 址.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/+$/, '') + '/rooms';
+    // WorkBuddy 发布的网关用 sharecode 鉴权，其它中继不用管
+    if (/workbuddy\.host/i.test(url)) url += '?sharecode=DDEGNE33WA';
+    box.innerHTML = '<div class="np dim">正在获取公共房间…</div>';
+    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      var rs = (d && d.rooms) || [];
+      if (!rs.length) { box.innerHTML = '<div class="np dim">暂时没有公开房间</div>'; return; }
+      box.innerHTML = rs.map(function (x) {
+        return '<div class="np"><b>' + x.host + '</b> 的房间 · ' + x.room
+          + '（' + x.n + '/' + x.max + '） <button data-j="' + x.room + '" style="padding:4px 10px;font-size:11px">加入</button></div>';
+      }).join('');
+      Array.prototype.forEach.call(box.querySelectorAll('[data-j]'), function (b) {
+        b.addEventListener('click', function () {
+          if (!netGatePass()) return;
+          if (netCodeEl) netCodeEl.value = b.getAttribute('data-j');
+          netEnterWorld();
+          netJoinPublic(netNameValue(), netRelayValue(), b.getAttribute('data-j'));
+          showTip('正在加入公共房间…');
+        });
+      });
+    }).catch(function () { box.innerHTML = '<div class="np dim">获取失败，稍后再试</div>'; });
+  }
+  var netAdminLink = document.getElementById('netAdmin');
+  if (netAdminLink) netAdminLink.addEventListener('click', function () {
+    if (isAdmin()) {
+      try { localStorage.removeItem(ADMIN_KEY); } catch (e) { }
+      showTip('已退出管理员');
+      渲染管理员UI();
+      return;
+    }
+    var 码 = prompt('管理员口令：');
+    if (码 === 'fesui666') {
+      try { localStorage.setItem(ADMIN_KEY, '1'); } catch (e) { }
+      showTip('管理员已登录');
+      渲染管理员UI();
+    } else if (码 !== null) {
+      showTip('口令不对');
+    }
+  });
+  var netPubRefresh = document.getElementById('netPubRefresh');
+  if (netPubRefresh) netPubRefresh.addEventListener('click', 拉公共房间);
 
   /* 公网：加入 */
   var netWanJoin = document.getElementById('netWanJoin');
