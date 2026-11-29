@@ -15,7 +15,7 @@
     host {id}                                         换房主
     err  {code,msg}                                   badkey / hosted / rate
     bye  {reason}                                     房间关闭
-用法：PORT=8080 python main.py
+用法：PORT=8080 ADMIN_UIDS=管理员的supabase用户ID python main.py
 """
 import asyncio
 import json
@@ -29,6 +29,9 @@ import aiohttp
 # supabase 鉴权：玩家 hi 包带 fe_token，向 supabase 验证身份，昵称以服务端为准，防冒名
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://yowwyasttkywyqgseuqz.supabase.co")
 SUPABASE_ANON = os.environ.get("SUPABASE_ANON", "sb_publishable_j4rpi2ejPTMGxo79uaaX3g_kQYrinS4")
+# 管理员白名单：逗号分隔的 supabase user id / 邮箱。留空 = 没人能改官方共享世界的种子。
+管理员UID = {x.strip() for x in os.environ.get("ADMIN_UIDS", "").split(",") if x.strip()}
+管理员邮箱 = {x.strip().lower() for x in os.environ.get("ADMIN_EMAILS", "").split(",") if x.strip()}
 
 配置 = {
     "每房人数上限": 12,
@@ -115,6 +118,14 @@ def 新房间(码):
         "host_left": None,
         "empty_timer": None,
     }
+
+
+def 是管理员(连接):
+    """只看经过 supabase 验证的身份，昵称/uid 自报一概不算"""
+    return bool(连接.get("verified")) and (
+        (连接.get("uid") or "") in 管理员UID
+        or (连接.get("email") or "").lower() in 管理员邮箱
+    )
 
 
 def 玩家列表(房间, 排除=None):
@@ -249,10 +260,12 @@ async def 握手(连接, 房间, m):
     连接["hs"] = True
     # supabase 鉴权：验证通过就改用账号昵称并记 uid，广播带 uid，冒名的自报昵称会被覆盖
     连接["uid"] = ""
+    连接["email"] = ""
     连接["verified"] = False
     身份 = await 验身份(str(m.get("tok") or "")[:1600])
     if 身份:
         连接["uid"] = 身份["uid"]
+        连接["email"] = 身份["email"]
         连接["verified"] = True
         if 身份["name"]:
             连接["name"] = 身份["name"]
@@ -265,13 +278,19 @@ async def 握手(连接, 房间, m):
         # 公开展示：房主握手时带 pub:1 才会出现在 /rooms 公共列表（客户端侧只对管理员展示开关）
         房间["public"] = bool(m.get("pub")) or 房间.get("permanent")
 
-    # 永久世界：种子以服务器为准（房主首次开房时可写入一次），方块改动已存在房间的 edits 里
+    # 永久世界：种子以服务器为准。能不能改只看 supabase 验证过的管理员，
+    # 跟「是不是房主」无关；游客就算抢到房主也只能沿用服务器种子。
     握手种子 = m.get("seed") or ""
     if 房间.get("permanent"):
-        if 想当房主 and not 房间.get("seed_locked") and 握手种子:
-            房间["seed"] = 握手种子
-            房间["seed_locked"] = True
-            标记落盘(房间)
+        if 想当房主 and 握手种子 and 握手种子 != 房间.get("seed"):
+            if 是管理员(连接):
+                房间["seed"] = 握手种子[:32]
+                房间["seed_locked"] = True
+                标记落盘(房间)
+                print("[种子] 管理员 %s 设为 %s" % (连接["name"], 房间["seed"]))
+            else:
+                await 发送(连接, {"t": "err", "code": "denied",
+                                   "msg": "公共共享世界的种子只有管理员能改"})
         握手种子 = 房间.get("seed") or 握手种子
 
     if 想当房主:
@@ -463,6 +482,8 @@ async def ws_handler(request):
                 continue
             # st / mb / hit / hurt / chat …… 原样转发
             out = dict(data)
+            if t == "st" and 房间.get("host") is not 连接:
+                out.pop("seed", None)                # 种子只能由房主同步，访客带的不信
             out["from"] = 连接["id"]
             out["uid"] = 连接.get("uid", "")          # 广播统一带账号 ID，客户端可识别冒名
             out["name"] = 连接["name"]                # 昵称以服务端为准

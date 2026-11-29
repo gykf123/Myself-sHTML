@@ -3800,9 +3800,12 @@
           if (NET.ws) {
             NET.ws.onopen = function () {
               skinBurst = 4;
+              var 重连票 = '';
+              try { 重连票 = localStorage.getItem('fe_token') || ''; } catch (e) { }
               netSend({
                 t: 'hi', name: NET.myName, host: NET.host ? 1 : 0, key: NET.key || '',
-                skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText
+                skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText,
+                pub: NET.pub ? 1 : 0, tok: 重连票
               });
             };
             NET.ws.onmessage = function (ev2) { netHandle(ev2.data); };
@@ -4455,8 +4458,9 @@
   /* ---------- 管理员：公共房间大厅（supabase 账号白名单鉴权） ---------- */
   /* 管理员不再用口令：解码 supabase JWT（fe_token），账号 ID/邮箱在白名单里才算管理员。
      白名单要加人，把「管理员登录」弹窗里显示的账号 ID 发给维护者即可。 */
-  var ADMIN_SUBS = [];      // supabase user id 列表
-  var ADMIN_EMAILS = [];    // 邮箱列表（小写）
+  // 部署时可注入 window.MC_ADMIN_UIDS / window.MC_ADMIN_EMAILS，和中继的 ADMIN_UIDS / ADMIN_EMAILS 保持一致
+  var ADMIN_SUBS = (window.MC_ADMIN_UIDS || []).slice();      // supabase user id 列表
+  var ADMIN_EMAILS = (window.MC_ADMIN_EMAILS || []).map(function (x) { return String(x).toLowerCase(); });
   function 账号信息() {
     try {
       var t = localStorage.getItem('fe_token') || '';
