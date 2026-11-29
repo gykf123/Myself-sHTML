@@ -737,10 +737,16 @@
   var sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.34),
     new THREE.MeshLambertMaterial({ color: 0x2a8f89 }));
   sleeve.position.z = -0.05;
+  // 第一人称袖套层：MC 里导入皮肤后手臂顶面也会显示第二层，默认隐藏
+  var sleeveOver = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.225, 0.3825),
+    new THREE.MeshLambertMaterial({ color: 0x2a8f89 }));
+  sleeveOver.position.z = -0.05;
+  sleeveOver.visible = false;
   var hand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.19, 0.26),
     new THREE.MeshLambertMaterial({ color: 0xdcae86 }));
   hand.position.z = -0.32;
   armPivot.add(sleeve);
+  armPivot.add(sleeveOver);
   armPivot.add(hand);
   armPivot.position.set(0.74, -0.62, -0.86);
   armPivot.rotation.set(0.04, 0.34, 0.09);
@@ -758,6 +764,7 @@
     // 贴图模式下 material 是数组，数组里的纹理由皮肤缓存统一释放
     if (sleeve.material && sleeve.material.isMaterial) disposeMat(sleeve.material);
     sleeve.material = new THREE.MeshLambertMaterial({ color: hex });
+    if (sleeveOver) sleeveOver.visible = false;
     if (hand) {
       if (hand.material && hand.material.isMaterial) disposeMat(hand.material);
       hand.material = new THREE.MeshLambertMaterial({ color: 0xdcae86 });
@@ -3334,16 +3341,27 @@
   // 64×64 皮肤的第二层（帽子/外套/袖套/裤套）。起点经 skinview3d model.ts 核对：
   // hat = 头 + (32,0)，外套 (16,32)，右袖 (40,32)，左袖 (48,48)，右裤 (0,32)，左裤 (0,48)。
   // 老皮肤（64×32 / 32×32）没有第二层。
-  function overlayUV(x, y) {
-    return { up: [x + 4, y, 4, 4], down: [x + 8, y, 4, 4], right: [x, y + 4, 4, 12], front: [x + 4, y + 4, 4, 12], left: [x + 8, y + 4, 4, 12], back: [x + 12, y + 4, 4, 12] };
+  function overlayUV(x, y, w) {
+    // 按 setSkinUVs(u,v,w,h,d) 推导：顶面在 u+d，侧面从 u 起，宽为 w
+    w = w || 4;
+    var d = 4;
+    return { up: [x + d, y, w, d], down: [x + d + w, y, w, d],
+      right: [x, y + d, d, 12], front: [x + d, y + d, w, 12],
+      left: [x + d + w, y + d, d, 12], back: [x + d + w + d, y + d, w, 12] };
   }
   var SKIN_UV_OVER = {
-    hat: { up: [36, 0, 8, 8], down: [44, 0, 8, 8], right: [32, 8, 8, 8], front: [40, 8, 8, 8], left: [48, 8, 8, 8], back: [56, 8, 8, 8] },
+    // 帽层起点 (32,0)：顶面 (40,0)、底面 (48,0)。之前写 36/44 是整体右移了 4px
+    hat: { up: [40, 0, 8, 8], down: [48, 0, 8, 8], right: [32, 8, 8, 8], front: [40, 8, 8, 8], left: [48, 8, 8, 8], back: [56, 8, 8, 8] },
     jacket: { up: [20, 32, 8, 4], down: [28, 32, 8, 4], right: [16, 36, 4, 12], front: [20, 36, 8, 12], left: [28, 36, 4, 12], back: [32, 36, 8, 12] },
     armR: overlayUV(40, 32),
     armL: overlayUV(48, 48),
     legR: overlayUV(0, 32),
     legL: overlayUV(0, 48)
+  };
+  // Alex 细手臂：skinview3d 里袖套同样用 slim?3:4 的宽度，不能沿用 4px
+  var SKIN_UV_OVER_ALEX = {
+    armR: overlayUV(40, 32, 3),
+    armL: overlayUV(48, 48, 3)
   };
 
   var skinMats = null;   // 当前本地皮肤的材质缓存
@@ -3404,13 +3422,15 @@
       legL: mirror ? skinPartMats(img, SKIN_UV.legR, scale, true) : skinPartMats(img, SKIN_UV.legL, scale, false)
     };
     // 第二层：只有 64×64 / 128×128 才有。透明区域靠 alphaTest 丢掉，不挡底色
-    if (h === 64) {
+    if (h === 64 || (w === 128 && h === 128)) {
       r.hat = skinPartMats(img, SKIN_UV_OVER.hat, scale, false);
       r.jacket = skinPartMats(img, SKIN_UV_OVER.jacket, scale, false);
-      r.armRover = skinPartMats(img, SKIN_UV_OVER.armR, scale, false);
-      r.armLover = skinPartMats(img, SKIN_UV_OVER.armL, scale, false);
+      var overR = alex ? SKIN_UV_OVER_ALEX.armR : SKIN_UV_OVER.armR;
+      var overL = alex ? SKIN_UV_OVER_ALEX.armL : SKIN_UV_OVER.armL;
+      r.armRover = skinPartMats(img, overR, scale, false);
+      r.armLover = mirror ? skinPartMats(img, overR, scale, true) : skinPartMats(img, overL, scale, false);
       r.legRover = skinPartMats(img, SKIN_UV_OVER.legR, scale, false);
-      r.legLover = skinPartMats(img, SKIN_UV_OVER.legL, scale, false);
+      r.legLover = mirror ? skinPartMats(img, SKIN_UV_OVER.legR, scale, true) : skinPartMats(img, SKIN_UV_OVER.legL, scale, false);
     }
     return r;
   }
@@ -3431,6 +3451,17 @@
     var a = mats.armR;
     var view = [a[0], a[1], a[5], a[4], a[2], a[3]];
     sleeve.material = view;
+    if (sleeveOver) {
+      if (sleeveOver.material && sleeveOver.material.isMaterial) disposeMat(sleeveOver.material);
+      var ov = mats.armRover;
+      if (ov) {
+        var ovView = [ov[0], ov[1], ov[5], ov[4], ov[2], ov[3]];
+        sleeveOver.material = ovView;
+        sleeveOver.visible = true;
+      } else {
+        sleeveOver.visible = false;
+      }
+    }
     if (hand) {
       if (hand.material && hand.material.isMaterial) disposeMat(hand.material);
       hand.material = view;
@@ -3837,7 +3868,7 @@
   // 第一人称手臂也跟着变细：Alex 的袖子/手比 Steve 窄 1/4
   function setViewArmModel(model) {
     var k = model === 'alex' ? 0.75 : 1;
-    [[sleeve, 0.2, 0.2, 0.34], [hand, 0.19, 0.19, 0.26]].forEach(function (it) {
+    [[sleeve, 0.2, 0.2, 0.34], [sleeveOver, 0.225, 0.225, 0.3825], [hand, 0.19, 0.19, 0.26]].forEach(function (it) {
       var m = it[0];
       if (!m) return;
       m.geometry.dispose();
@@ -5024,6 +5055,15 @@
       if (!skinSizeOk(w, h)) return { ok: false };
       var scale = (w === 32) ? 0.5 : (w === 128 && h === 128) ? 2 : 1;
       return { ok: true, scale: scale, netMax: SKIN_NET_MAX };
+    },
+    // 调试/自动化：第二层是否生效（含第一人称袖套）
+    skinOverView: function () {
+      return {
+        parts: skinMats ? Object.keys(skinMats).filter(function (k) {
+          return /over|hat|jacket/.test(k);
+        }) : [],
+        sleeveOver: !!sleeveOver && sleeveOver.visible
+      };
     },
     eat: eatSelected,
     chat: function (t) { if (chatInput) chatInput.value = t || ''; sendChat(); },
