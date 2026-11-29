@@ -92,6 +92,9 @@
   // skinId 继续保留，等于 skin.i，旧存档/联机包/调试接口都还在用
   var skin = { mode: 'color', i: 0, data: '' };
   var skinId = 0;
+  // 角色模型：'steve' 宽手臂(4px/0.25格)，'alex' 细手臂(3px/0.1875格)。
+  // MC 里这是皮肤自带属性，这里做成玩家可选，并随存档/联机一起同步。
+  var skinModel = 'steve';
   // 联机时皮肤数据上限：128×128 高清皮肤 dataURL 常在 15~30KB，20KB 会误伤。
   // 中继的单条消息上限是 64KB，留足余量取 56KB（含 hi/位置包里的其它字段）。
   var SKIN_NET_MAX = 56 * 1024;
@@ -3271,10 +3274,18 @@
     armL: { up: [36, 48, 4, 4], down: [40, 48, 4, 4], right: [32, 52, 4, 12], front: [36, 52, 4, 12], left: [40, 52, 4, 12], back: [44, 52, 4, 12] },
     legL: { up: [20, 48, 4, 4], down: [24, 48, 4, 4], right: [16, 52, 4, 12], front: [20, 52, 4, 12], left: [24, 52, 4, 12], back: [28, 52, 4, 12] }
   };
+  // Alex(细手臂) UV：手臂宽从 4px 收缩到 3px，各面从同一起点按新宽度取，
+  // 侧面(深度)仍是 4px 不变。其余部件和 Steve 完全一致，运行时只覆盖两条手臂。
+  // 坐标来自 skinview3d 的 setUVs(box, u, v, slim?3:4, 12, 4)。
+  var SKIN_UV_ALEX = {
+    armR: { up: [44, 16, 3, 4], down: [47, 16, 3, 4], right: [40, 20, 4, 12], front: [44, 20, 3, 12], left: [47, 20, 4, 12], back: [51, 20, 3, 12] },
+    armL: { up: [36, 48, 3, 4], down: [39, 48, 3, 4], right: [32, 52, 4, 12], front: [36, 52, 3, 12], left: [39, 52, 4, 12], back: [43, 52, 3, 12] }
+  };
   // BoxGeometry 材质顺序：+X -X +Y -Y +Z -Z；模型脸朝 -Z，所以按这个顺序取面
   var SKIN_FACE_ORDER = ['right', 'left', 'up', 'down', 'back', 'front'];
 
   var skinMats = null;   // 当前本地皮肤的材质缓存
+  var skinImg = null;    // 当前皮肤图片对象：切换 Steve/Alex 时按同一张图重建材质
 
   function skinSizeOk(w, h) {
     // 128×128 是 Bedrock 的高清皮肤：和 64×64 同一套 UV，只是每个像素放大 2 倍
@@ -3315,15 +3326,18 @@
     return mats;
   }
 
-  function buildSkinMats(img, w, h) {
+  function buildSkinMats(img, w, h, model) {
     // 32×32 半分辨率 UV×0.5；128×128 高清皮肤 UV×2；64×32 老皮肤左手左脚镜像右手右脚
     var scale = (w === 32) ? 0.5 : (w === 128 && h === 128) ? 2 : 1;
     var mirror = (h === 32);
+    var alex = model === 'alex';
+    var armRU = alex ? SKIN_UV_ALEX.armR : SKIN_UV.armR;
+    var armLU = alex ? SKIN_UV_ALEX.armL : SKIN_UV.armL;
     return {
       head: skinPartMats(img, SKIN_UV.head, scale, false),
       body: skinPartMats(img, SKIN_UV.body, scale, false),
-      armR: skinPartMats(img, SKIN_UV.armR, scale, false),
-      armL: mirror ? skinPartMats(img, SKIN_UV.armR, scale, true) : skinPartMats(img, SKIN_UV.armL, scale, false),
+      armR: skinPartMats(img, armRU, scale, false),
+      armL: mirror ? skinPartMats(img, armRU, scale, true) : skinPartMats(img, armLU, scale, false),
       legR: skinPartMats(img, SKIN_UV.legR, scale, false),
       legL: mirror ? skinPartMats(img, SKIN_UV.legR, scale, true) : skinPartMats(img, SKIN_UV.legL, scale, false)
     };
@@ -3394,7 +3408,7 @@
       if (NET.peers[a.id] !== a) return;   // 人已经走了
       if (!skinSizeOk(img.width, img.height)) return;
       if (a.skinMats) disposeSkinMats(a.skinMats);
-      a.skinMats = buildSkinMats(img, img.width, img.height);
+      a.skinMats = buildSkinMats(img, img.width, img.height, a.model);
       applySkinMatsToAvatar(a, a.skinMats);
     };
     img.src = dataURL;
@@ -3424,8 +3438,9 @@
       var 太大 = 数据.length > SKIN_NET_MAX;
 
       skin = { mode: 'png', i: skinId, data: 数据 };
+      skinImg = img;
       if (skinMats) disposeSkinMats(skinMats);
-      skinMats = buildSkinMats(img, img.width, img.height);
+      skinMats = buildSkinMats(img, img.width, img.height, skinModel);
       applySleeveSkin(skinMats);
       // 远端玩家各自有自己的皮肤，这里顺手按他们已收到的图片刷新一遍
       for (var id in NET.peers) {
@@ -3460,7 +3475,7 @@
     grid.innerHTML = h;
   }
   document.getElementById('btnSkin').addEventListener('click', function (e) {
-    e.stopPropagation(); renderSkinGrid(); 显示面板('skin');
+    e.stopPropagation(); renderSkinGrid(); renderSkinModel(); 显示面板('skin');
   });
   document.getElementById('skinClose').addEventListener('click', 关闭面板);
   var skinGridEl = document.getElementById('skinGrid');
@@ -3491,6 +3506,11 @@
   if (skinResetEl) {
     skinResetEl.addEventListener('click', function () { setSkin(skinId); });
   }
+  // 角色模型：史蒂夫宽手臂 / 艾利克斯细手臂（和 MC 原版一致）
+  var modelSteveEl = document.getElementById('modelSteve');
+  if (modelSteveEl) modelSteveEl.addEventListener('click', function () { setSkinModel('steve'); });
+  var modelAlexEl = document.getElementById('modelAlex');
+  if (modelAlexEl) modelAlexEl.addEventListener('click', function () { setSkinModel('alex'); });
 
   document.getElementById('mWorld').addEventListener('click', function () {
     var inp = document.getElementById('seedInput');
@@ -3615,6 +3635,7 @@
         food: Math.round(food * 2) / 2,
         seedText: WORLD.seedText,
         skin: { mode: skin.mode, i: skin.i, data: skin.data },
+        skinModel: skinModel,
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
       };
@@ -3652,6 +3673,10 @@
         skin = { mode: 'color', i: 0, data: '' };
       }
       skinId = skin.i;
+      // 角色模型随存档走：旧档没有这个字段，默认史蒂夫
+      skinModel = (obj.skinModel === 'alex') ? 'alex' : 'steve';
+      setViewArmModel(skinModel);
+      renderSkinModel();
       if (typeof obj.tod === 'number' && obj.tod >= 0 && obj.tod < 1) tod = obj.tod;
       if (obj.ach && typeof obj.ach === 'object') achGot = obj.ach;
       if (typeof obj.hp === 'number' && obj.hp > 0) hp = Math.min(MAX_HP, obj.hp);
@@ -3703,6 +3728,7 @@
   function setSkin(i) {
     skinId = (i >= 0 && i < SKINS.length) ? i : 0;
     skin = { mode: 'color', i: skinId, data: '' };
+    skinImg = null;
     setSleeveColor(SKINS[skinId].color);
     if (skinMats) { disposeSkinMats(skinMats); skinMats = null; }
     saveDirty = true;
@@ -3713,6 +3739,42 @@
       for (var k = 0; k < cards.length; k++) cards[k].classList.toggle('sel', +cards[k].getAttribute('data-s') === skinId);
     }
     showTip('皮肤已换成：' + SKINS[skinId].name);
+  }
+
+  // MC 原版两种手臂：Steve 4px(0.25 格)，Alex 3px(0.1875 格)
+  function armWidth(model) { return model === 'alex' ? 0.1875 : 0.25; }
+
+  // 第一人称手臂也跟着变细：Alex 的袖子/手比 Steve 窄 1/4
+  function setViewArmModel(model) {
+    var k = model === 'alex' ? 0.75 : 1;
+    [[sleeve, 0.2, 0.2, 0.34], [hand, 0.19, 0.19, 0.26]].forEach(function (it) {
+      var m = it[0];
+      if (!m) return;
+      m.geometry.dispose();
+      m.geometry = new THREE.BoxGeometry(it[1] * k, it[2] * k, it[3]);
+    });
+  }
+
+  function renderSkinModel() {
+    var a = document.getElementById('modelSteve');
+    var b = document.getElementById('modelAlex');
+    if (a) a.classList.toggle('sel', skinModel !== 'alex');
+    if (b) b.classList.toggle('sel', skinModel === 'alex');
+  }
+
+  // 切换本地角色模型：几何、UV、第一人称手臂、存档和联机包都跟着换
+  function setSkinModel(m, silent) {
+    skinModel = (m === 'alex') ? 'alex' : 'steve';
+    setViewArmModel(skinModel);
+    if (skinImg && skin.mode === 'png') {
+      if (skinMats) disposeSkinMats(skinMats);
+      skinMats = buildSkinMats(skinImg, skinImg.width, skinImg.height, skinModel);
+      applySleeveSkin(skinMats);
+    }
+    renderSkinModel();
+    saveDirty = true;
+    skinBurst = 4;
+    if (!silent) showTip(skinModel === 'alex' ? '已切到艾利克斯模型（细手臂）' : '已切到史蒂夫模型（宽手臂）');
   }
 
   function applySeed(text, regen) {
@@ -3852,7 +3914,9 @@
     return sp;
   }
 
-  function makeAvatar(id, name, skin) {
+  function makeAvatar(id, name, skin, model) {
+    var 模型 = (model === 'alex') ? 'alex' : 'steve';
+    var AW = armWidth(模型);   // Alex 3px，Steve 4px
     var g = new THREE.Group();
     var c = (typeof skin === 'number' && SKINS[skin]) ? SKINS[skin].color : AV_COLORS[(id - 1) % AV_COLORS.length];
     var mCloth = new THREE.MeshLambertMaterial({ color: c });
@@ -3888,8 +3952,13 @@
       return p;
     }
     // 肩在 1.5，手腕垂到 0.75；腿从 0.75 站到地面
-    var armL = limb(LW, BH, LW, mCloth, -0.375, 1.5);
-    var armR = limb(LW, BH, LW, mCloth, 0.375, 1.5);
+    var armL = limb(AW, BH, LW, mCloth, -0.375, 1.5);
+    var armR = limb(AW, BH, LW, mCloth, 0.375, 1.5);
+    // Alex 手臂窄 1px：靠身体那侧对齐，外侧往里收半格像素(0.03125)
+    if (模型 === 'alex') {
+      armL.userData.mesh.position.x = 0.03125;
+      armR.userData.mesh.position.x = -0.03125;
+    }
     var legL = limb(LW, BH, LW, mPants, -0.125, 0.75);
     var legR = limb(LW, BH, LW, mPants, 0.125, 0.75);
 
@@ -3900,7 +3969,7 @@
     scene.add(g);
 
     return {
-      id: id, name: name, g: g, tag: tag, cloth: mCloth, skin: skin,
+      id: id, name: name, g: g, tag: tag, cloth: mCloth, skin: skin, model: 模型,
       headMesh: head, bodyMesh: body, headMat: mSkin, pants: mPants, eyes: [eye, eye2],
       skinData: '', skinMats: null,
       armL: armL, armR: armR, legL: legL, legR: legR,
@@ -3909,10 +3978,29 @@
     };
   }
 
-  function netAddPeer(id, name, skin, skinData) {
+  // 远端玩家中途换模型：只重建两条手臂的几何和 UV，动画状态不丢
+  function setAvatarModel(a, model) {
+    if (!a) return;
+    var 模型 = (model === 'alex') ? 'alex' : 'steve';
+    if (a.model === 模型) return;
+    a.model = 模型;
+    var AW = armWidth(模型);
+    var shift = 模型 === 'alex' ? 0.03125 : 0;
+    [[a.armL, shift], [a.armR, -shift]].forEach(function (it) {
+      var mm = it[0].userData.mesh;
+      mm.geometry.dispose();
+      mm.geometry = new THREE.BoxGeometry(AW, 0.75, 0.25);
+      mm.position.x = it[1];
+    });
+    // 皮肤贴图按模型抠 UV：有图片就重新套一遍
+    if (a.skinData) applyPeerSkin(a, a.skinData);
+  }
+
+  function netAddPeer(id, name, skin, skinData, model) {
     if (!id || id === NET.myId) return;
     var a = NET.peers[id];
     if (a) {
+      if (model && model !== a.model) setAvatarModel(a, model);
       if (name && name !== a.name) {
         a.name = name;
         a.g.remove(a.tag);
@@ -3922,7 +4010,7 @@
       if (skinData && skinData !== a.skinData) applyPeerSkin(a, skinData);
       return;
     }
-    a = makeAvatar(id, name || ('玩家' + id), skin);
+    a = makeAvatar(id, name || ('玩家' + id), skin, model);
     NET.peers[id] = a;
     // 先按颜色把角色建出来，图片加载完再换材质，不阻塞联机
     if (skinData) applyPeerSkin(a, skinData);
@@ -4072,7 +4160,7 @@
           载入公共世界(m.seed);
         } else if (!NET.host && m.seed) applyRemoteSeed(m.seed);
         (m.players || []).forEach(function (p) {
-          if (p.id !== NET.myId) netAddPeer(p.id, p.name, p.skin, p.skinData);
+          if (p.id !== NET.myId) netAddPeer(p.id, p.name, p.skin, p.skinData, p.model);
         });
         (m.edits || []).forEach(function (e) { netApplyBlock(e[0], e[1], e[2], e[3]); });
         netHudPlayers();
@@ -4107,7 +4195,7 @@
       case 'pong':
         break;
       case 'j':
-        netAddPeer(m.id, m.name, m.skin, m.skinData);
+        netAddPeer(m.id, m.name, m.skin, m.skinData, m.model);
         // 有新人进来，把自己的图片皮肤再发几遍，别让对方一直看颜色版
         skinBurst = 4;
         showTip((m.name || '玩家') + ' 加入了游戏');
@@ -4125,7 +4213,7 @@
       case 'st':
         if (m.from === NET.myId) break;
         if (!NET.host && m.seed) applyRemoteSeed(m.seed);
-        var a = NET.peers[m.from] || (netAddPeer(m.from, m.name, m.skin, m.skinData), NET.peers[m.from]);
+        var a = NET.peers[m.from] || (netAddPeer(m.from, m.name, m.skin, m.skinData, m.model), NET.peers[m.from]);
         if (!a) break;
         // skinData 只在连上/换皮后的几个包里带，平时靠 skinMode 判断对方用的是不是图片
         if (m.skinData && typeof m.skinData === 'string' && m.skinData !== a.skinData) applyPeerSkin(a, m.skinData);
@@ -4204,6 +4292,7 @@
       netSend({
         t: 'hi', name: name, host: asHost ? 1 : 0, key: NET.key || '',
         skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText,
+        model: skinModel,
         pub: NET.pub ? 1 : 0, tok: 票
       });
       if (NET.connT) clearInterval(NET.connT);
@@ -4213,7 +4302,7 @@
           t: 'st', x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2),
           yaw: +P.yaw.toFixed(3), pitch: +P.pitch.toFixed(3),
           mv: (Math.hypot(P.vel.x, P.vel.z) > 0.6 || !P.onGround) ? 1 : 0,
-          skin: skinId, skinMode: skin.mode
+          skin: skinId, skinMode: skin.mode, model: skinModel
         };
         if (!NET.permanent) pkt.seed = WORLD.seedText;
         // 图片数据体积大，只在连上/换皮/新人加入后的几个包里带，之后靠 skinMode 维持
@@ -4252,6 +4341,7 @@
               netSend({
                 t: 'hi', name: NET.myName, host: NET.host ? 1 : 0, key: NET.key || '',
                 skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText,
+        model: skinModel,
                 pub: NET.pub ? 1 : 0, tok: 重连票
               });
             };
@@ -4543,6 +4633,7 @@
     setSleeveColor(SKINS[skinId].color);
     if (skin.mode === 'png' && skin.data) applySkinTexture(skin.data, true);
     renderSkinGrid();
+    renderSkinModel();
     var badge = document.getElementById('seedBadge');
     if (badge) badge.textContent = '种子：' + WORLD.seedText;
     var seedIn = document.getElementById('seedInput');
@@ -4626,12 +4717,14 @@
       return n;
     },
     // 调试用：方块人几何规格。MC 原版头 0.5、身体 0.5×0.75×0.25、四肢 0.25×0.75×0.25
-    avatarModel: function () {
-      var a = makeAvatar(99999, '模型测量', 0);
+    avatarModel: function (model) {
+      var a = makeAvatar(99999, '模型测量', 0, model);
       var box = function (m) { var p = m.geometry.parameters; return [p.width, p.height, p.depth]; };
       var r = {
+        model: a.model,
         head: box(a.headMesh), body: box(a.bodyMesh),
         arm: box(a.armL.userData.mesh), leg: box(a.legL.userData.mesh),
+        armX: Math.round(a.armL.userData.mesh.position.x * 100000) / 100000,
         headY: a.headMesh.position.y, bodyY: a.bodyMesh.position.y,
         tagY: a.tag.position.y, totalH: 2
       };
@@ -4715,8 +4808,15 @@
     recipes: function () { return RECIPES; },
     skin: function (i) {
       if (i !== undefined) setSkin(i);
-      return { mode: skin.mode, i: skin.i, id: skinId, data: skin.data };
+      return { mode: skin.mode, i: skin.i, id: skinId, data: skin.data, model: skinModel };
     },
+    // 调试/自动化：切换角色模型（史蒂夫宽手臂 / 艾利克斯细手臂）
+    skinModel: function (m) {
+      if (m !== undefined) setSkinModel(m);
+      return skinModel;
+    },
+    // 调试/自动化：读远端玩家当前模型
+    peerModel: function (id) { return NET.peers[id] ? NET.peers[id].model : ''; },
     applySkin: function (d) { return applySkinTexture(d); },
     // 调试用：皮肤规格。检查尺寸是否接受，以及 UV 缩放倍率
     skinSpec: function (w, h) {

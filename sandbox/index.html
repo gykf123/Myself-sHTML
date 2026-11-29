@@ -309,6 +309,10 @@
   .skin-import button:hover{background:rgba(142,224,106,.14);border-color:rgba(142,224,106,.4);color:#c8f0a8}
   .skin-import button:active{background:rgba(142,224,106,.24)}
   .skin-import small{font-size:10.5px;color:#8fa4b8;line-height:1.5;text-align:center}
+  .skin-model{display:flex;gap:8px;width:92vw;width:min(430px,92vw);margin-top:2px}
+  .skin-model button{flex:1;padding:9px 6px;border-radius:9px;border:1px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.07);color:#9fb3c6;font-size:12px;font-family:inherit;cursor:pointer}
+  .skin-model button.sel{border-color:#9ee87a;background:rgba(142,224,106,.16);color:#c8f0a8;font-weight:700}
   .world-panel{width:94vw;width:min(470px,94vw);gap:8px}
   .world-panel input,.world-panel textarea{width:100%;padding:10px 11px;border-radius:9px;
     border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#eaf2ff;
@@ -581,11 +585,15 @@
     <b style="font-size:15px">选择皮肤</b>
     <span style="font-size:11px;color:#8fa4b8">联机时别人也能看到你的皮肤</span>
     <div class="skin-grid" id="skinGrid"></div>
+    <div class="skin-model">
+      <button id="modelSteve" class="sel">史蒂夫（宽手臂）</button>
+      <button id="modelAlex">艾利克斯（细手臂）</button>
+    </div>
     <div class="skin-import">
       <input type="file" id="skinFile" accept="image/png" hidden>
       <button id="skinPick">导入 MC 皮肤（64×64 / 128×128 / 64×32 / 32×32）</button>
       <button id="skinReset">用回颜色皮肤</button>
-      <small>正版皮肤可以在 minecraft.net 个人资料里下载，或用皮肤站导出 PNG</small>
+      <small>正版皮肤可以在 minecraft.net 个人资料里下载，或用皮肤站导出 PNG。模型按 MC 原版：史蒂夫 4px 手臂，艾利克斯 3px 手臂</small>
     </div>
     <button class="bag-close" id="skinClose">关 闭</button>
   </div>
@@ -738,7 +746,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261129u"></script>
+<script src="game.js?v=20261129v"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

@@ -5,7 +5,7 @@
 和 Node 版（sandbox/relay/server.js）、CF Worker 版（relay-worker/）协议完全一致：
   连接   ws(s)://<host>/room/<4~12 位大写字母数字房间码>
   消息   JSON 文本帧
-    hi   {name,host,key,skin,skinMode,skinData,seed}  握手
+    hi   {name,host,key,skin,skinMode,skinData,seed,model}  握手（model=steve/alex）
     w    {id,host,room,players,hostName,edits}        欢迎包（回给本人）
     j    {id,name}                                    有人加入（广播给其他人）
     blk  {x,y,z,id}                                   方块改动（广播 + 记录）
@@ -141,6 +141,7 @@ def 玩家列表(房间, 排除=None):
         if not c["hs"] and not c["name"]:
             continue
         out.append({"id": c["id"], "name": c["name"], "skin": c["skin"], "skinData": c["skinData"],
+                    "model": c.get("model", "steve"),
                     "uid": c.get("uid", ""), "verified": bool(c.get("verified")),
                     "admin": bool(c.get("admin")), "status": c.get("status", "")})
     return out
@@ -315,6 +316,7 @@ async def 握手(连接, 房间, m):
             连接["name"] = 身份["name"]
     连接["skin"] = m.get("skin", 0)
     连接["skinData"] = m.get("skinData") or ""
+    连接["model"] = "alex" if m.get("model") == "alex" else "steve"
     密钥 = str(m.get("key") or "")[:64]
     想当房主 = bool(m.get("host"))
 
@@ -384,6 +386,7 @@ async def 握手(连接, 房间, m):
     })
     await 广播(房间, {"t": "j", "id": 连接["id"], "name": 连接["name"],
                        "skin": 连接["skin"], "skinData": 连接["skinData"],
+                       "model": 连接.get("model", "steve"),
                        "uid": 连接.get("uid", ""), "verified": bool(连接.get("verified"))}, 除了=连接)
     print("[加入] %s #%d %s%s 在线 %d" % (
         房间["code"], 连接["id"], 连接["name"],
@@ -466,7 +469,7 @@ async def ws_handler(request):
     连接 = {
         "ws": ws, "id": 分配id(房间), "name": "", "hs": False, "closed": False,
         "done": False, "is_host": False, "room": 房间, "skin": 0, "skinData": "",
-        "count": 0, "count_start": now_ms(), "warned": False,
+        "model": "steve", "count": 0, "count_start": now_ms(), "warned": False,
     }
     if 连接["id"] == 0:
         await ws.send_str(json.dumps({"t": "err", "code": "full", "msg": "房间人数已满"}))
