@@ -15,13 +15,16 @@
     host {id}                                         换房主
     err  {code,msg}                                   badkey / hosted / rate
     bye  {reason}                                     房间关闭
-用法：PORT=8080 ADMIN_UIDS=管理员的supabase用户ID python main.py
+鉴权：玩家带 fe_token -> auth/v1/user 验身份 -> 用本人 JWT 读 users.role/status；
+      status=banned 拒绝联机，role=admin（或 status=管理员）才能改官方共享世界种子。
+用法：PORT=8080 python main.py
 """
 import asyncio
 import json
 import os
 import re
 import time
+from urllib.parse import quote
 
 from aiohttp import web, WSMsgType
 import aiohttp
@@ -123,7 +126,8 @@ def 新房间(码):
 def 是管理员(连接):
     """只看经过 supabase 验证的身份，昵称/uid 自报一概不算"""
     return bool(连接.get("verified")) and (
-        (连接.get("uid") or "") in 管理员UID
+        连接.get("admin") is True
+        or (连接.get("uid") or "") in 管理员UID
         or (连接.get("email") or "").lower() in 管理员邮箱
     )
 
@@ -137,7 +141,8 @@ def 玩家列表(房间, 排除=None):
         if not c["hs"] and not c["name"]:
             continue
         out.append({"id": c["id"], "name": c["name"], "skin": c["skin"], "skinData": c["skinData"],
-                    "uid": c.get("uid", ""), "verified": bool(c.get("verified"))})
+                    "uid": c.get("uid", ""), "verified": bool(c.get("verified")),
+                    "admin": bool(c.get("admin")), "status": c.get("status", "")})
     return out
 
 
@@ -253,6 +258,36 @@ async def 验身份(票):
         return None
 
 
+# users 表里的 role / status 值。英文是站点现在用的，中文兼容直接在后台改过的情况。
+管理员值 = {"admin", "administrator", "superadmin", "管理员"}
+封禁值 = {"banned", "ban", "disabled", "suspended", "封禁"}
+通过值 = {"approved", "active", "normal", "ok", "通过", "正常"}
+
+
+def 归一(v):
+    return str(v or "").strip().lower()
+
+
+async def 查用户档(票, uid):
+    """用玩家自己的 JWT 读 users 表里这一行（RLS 只放行本人）。读不到就当普通用户。"""
+    if not 票 or not uid:
+        return None
+    try:
+        url = SUPABASE_URL + "/rest/v1/users?select=id,role,status&id=eq." + quote(uid)
+        async with aiohttp.ClientSession() as s:
+            async with s.get(
+                url,
+                headers={"apikey": SUPABASE_ANON, "Authorization": "Bearer " + 票},
+                timeout=aiohttp.ClientTimeout(total=6),
+            ) as r:
+                if r.status != 200:
+                    return None
+                行 = await r.json()
+                return 行[0] if isinstance(行, list) and 行 else None
+    except Exception:
+        return None
+
+
 async def 握手(连接, 房间, m):
     名 = str(m.get("name") or "").replace("<", "").replace(">", "").replace("&", "") \
         .replace('"', "").replace("'", "").strip()[:10] or ("玩家" + str(连接["id"]))
@@ -262,11 +297,20 @@ async def 握手(连接, 房间, m):
     连接["uid"] = ""
     连接["email"] = ""
     连接["verified"] = False
-    身份 = await 验身份(str(m.get("tok") or "")[:1600])
+    票 = str(m.get("tok") or "")[:1600]
+    身份 = await 验身份(票)
     if 身份:
+        用户档 = await 查用户档(票, 身份["uid"])
+        状态 = 归一((用户档 or {}).get("status"))
+        角色 = 归一((用户档 or {}).get("role"))
+        if 状态 in 封禁值 or 角色 in 封禁值:
+            await 发送(连接, {"t": "err", "code": "banned", "msg": "账号已被封禁，不能联机"})
+            return False
         连接["uid"] = 身份["uid"]
         连接["email"] = 身份["email"]
-        连接["verified"] = True
+        连接["verified"] = True   # auth 已验过身份；users 行只决定封禁/管理员
+        连接["admin"] = (角色 in 管理员值 or 状态 in 管理员值)
+        连接["status"] = 状态 or "unknown"
         if 身份["name"]:
             连接["name"] = 身份["name"]
     连接["skin"] = m.get("skin", 0)
