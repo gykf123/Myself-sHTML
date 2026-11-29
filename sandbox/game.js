@@ -73,6 +73,13 @@
     29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 }
   };
 
+  // 邻面剔除：床/门是「非满方块」，只占格子的一部分，不能挡住相邻方块的整面。
+  // 否则床旁边的草方块朝向床的那面会被整块砍掉，床板以上露出空洞（看着像方块消失）。
+  function 邻面挡住(id) {
+    var d = BLOCKS[id];
+    return !!(d && !d.bed && !d.door);
+  }
+
   var SKINS = [
     { name: '青竹', color: 0x2f8f86, css: '#2f8f86' },
     { name: '橘猫', color: 0xd27936, css: '#d27936' },
@@ -668,7 +675,9 @@
             } else {
               nb = getBlock(ox + nx, ny, oz + nz);
             }
-            if (nb) continue;
+            // 只有满方块才挡住相邻面。床只占 0.3 高、门只是一层薄板，
+            // 若也算「挡住」，相邻方块朝向它们的整面会被剔除，露出半个空洞。
+            if (nb && 邻面挡住(nb)) continue;
             var tile = F.d[1] > 0 ? def.top : (F.d[1] < 0 ? def.bottom : def.side);
             var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
             var u1 = u0 + du, v1 = v0 + du;
@@ -4603,6 +4612,14 @@
       updateHeld();
       return heldMesh.visible ? { type: 'cube', id: heldId, place: ITEMS[heldId] ? (ITEMS[heldId].place || 0) : heldId }
         : heldFlat.visible ? { type: 'flat', id: heldId } : { type: 'none', id: heldId };
+    },
+    // 调试用：邻面剔除判断。满方块挡住相邻面；床/门不挡，避免周围方块露空洞。
+    culls: function (id) { return 邻面挡住(id); },
+    // 调试用：一个方块在给定六邻居下实际渲染几个面。neighbors 顺序 +x,-x,+y,-y,+z,-z
+    faceCount: function (neighbors) {
+      var n = 0;
+      for (var f = 0; f < 6; f++) if (!neighbors[f] || !邻面挡住(neighbors[f])) n++;
+      return n;
     },
     // 调试用：方块人几何规格。MC 原版头 0.5、身体 0.5×0.75×0.25、四肢 0.25×0.75×0.25
     avatarModel: function () {
