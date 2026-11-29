@@ -39,7 +39,17 @@
     15: { name: '工作台', top: 21, side: 20, bottom: 20, color: '#b78448', hard: 2.0,  tool: 'axe' },
     // 床：两格长。16 是床脚、19 是床头，任意一格挖掉都整张床掉落 27 号物品
     16: { name: '床', top: 16, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true },
-    19: { name: '床头', top: 19, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true, bedHead: true }
+    19: { name: '床头', top: 19, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true, bedHead: true },
+    // 门：两格高。20~23 关、24~27 开；偶数=下半、奇数=上半；20/21/24/25 沿 X，其余沿 Z。
+    // 朝向和开关都编进方块号，跟着 setBlock 一起联机同步、进存档，不用另外存一张状态表。
+    20: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true },
+    21: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true },
+    22: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true },
+    23: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true },
+    24: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
+    25: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
+    26: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
+    27: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true }
   };
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
@@ -59,7 +69,8 @@
     25: { name: '钻石镐', icon: 'diamond',kind: 'tool', tool: 'pick', speed: 8, tier: 4 },
     26: { name: '金锭',   icon: 'gold',   kind: 'mat' },
     27: { name: '床',     icon: 'bed',    kind: 'bed', place: 16 },
-    28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 }
+    28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 },
+    29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 }
   };
 
   var SKINS = [
@@ -308,9 +319,17 @@
         return mul('#6e6e6e', 0.8 + n * 0.28);
       return base;
     });
+    // 22 门板：竖向木纹 + 上下横档，右下角一块金属把手
+    tilePixels(22, function (x, y) {
+      var n = hashf(x, y, 271);
+      var grain = (x % 4 === 0 || x % 4 === 1) ? 0.9 : 1;
+      if (y === 3 || y === 12) return mul('#7d532b', 0.8 + n * 0.25);
+      if (x >= 11 && x <= 13 && y >= 7 && y <= 10) return mul('#d7d2c4', 0.85 + n * 0.2);
+      return mul('#a9763f', (0.84 + n * 0.28) * grain);
+    });
   }
   paintAtlas();
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].forEach(function (t) { edgeDarken(t, 0.9); });
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].forEach(function (t) { edgeDarken(t, 0.9); });
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.magFilter = THREE.NearestFilter;
@@ -588,6 +607,38 @@
     }
   }
 
+  // 门：两格高的薄门板。开门时转 90° 贴到一侧，露出能穿过的门洞。
+  function 门几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
+    var def = BLOCKS[id];
+    var du = 1 / ATLAS_N;
+    var 沿X = !!def.doorX;
+    function 小盒(cx, cy, cz, sx, sy, sz, bright) {
+      for (var f = 0; f < 6; f++) {
+        var F = FACES[f];
+        var tile = def.side;
+        var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
+        var u1 = u0 + du, v1 = v0 + du;
+        var sh = F.s * bright * tint;
+        for (var t = 0; t < 6; t++) {
+          var k = TRI[t], vv = F.v[k];
+          P.push(cx + vv[0] * sx, cy + vv[1] * sy, cz + vv[2] * sz);
+          U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
+          C.push(sh, sh, sh);
+        }
+      }
+    }
+    var TH = 0.18;
+    if (def.open) {
+      // 开门：门板转到侧面贴着格子一边
+      if (沿X) 小盒(x, y, z, TH, 1, 1, 0.92);
+      else     小盒(x, y, z, 1, 1, TH, 0.92);
+    } else {
+      // 关门：门板横在门框里，铺满这一格
+      if (沿X) 小盒(x, y, z + (1 - TH) / 2, 1, 1, TH, 1.0);
+      else     小盒(x + (1 - TH) / 2, y, z, TH, 1, 1, 1.0);
+    }
+  }
+
   function buildMesh(c) {
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
@@ -602,6 +653,10 @@
           var tint = 0.93 + hashf(x + ox * 3, y * 7, z + oz * 3) * 0.14;
           if (def.bed) {
             床几何(x, y, z, id, ox, oz, data, tint, P, U, C);
+            continue;
+          }
+          if (def.door) {
+            门几何(x, y, z, id, ox, oz, data, tint, P, U, C);
             continue;
           }
           for (var f = 0; f < 6; f++) {
@@ -751,10 +806,12 @@
     var id = selectedId();
     if (id === heldId) return;
     heldId = id;
-    if (!id || !BLOCKS[id]) { heldMesh.visible = false; return; }
-    heldMesh.material = heldMats(id);
-    // 床是扁的，手里拿着也别端着个大方块
-    heldMesh.scale.set(0.42, (id === 16 || id === 19) ? 0.42 * 0.38 : 0.42, 0.42);
+    // 物品号和方块号是两套：床物品 27 对应方块 16，门物品 29 对应方块 20
+    var blockId = (ITEMS[id] && ITEMS[id].place) || id;
+    if (!blockId || !BLOCKS[blockId]) { heldMesh.visible = false; return; }
+    heldMesh.material = heldMats(blockId);
+    // 床和门都是扁的，手里拿着也别端着个大方块
+    heldMesh.scale.set(0.42, (blockId === 16 || blockId === 19 || (blockId >= 20 && blockId <= 27)) ? 0.42 * 0.38 : 0.42, 0.42);
     heldMesh.visible = true;
   }
 
@@ -906,7 +963,9 @@
     for (var y = y0; y <= y1; y++) {
       for (var z = z0; z <= z1; z++) {
         for (var x = x0; x <= x1; x++) {
-          if (getBlock(x, y, z)) return true;
+          var b = getBlock(x, y, z);
+          // 打开的门不挡路：和原版一样能从门洞穿过去
+          if (b && !(BLOCKS[b] && BLOCKS[b].open)) return true;
         }
       }
     }
@@ -962,6 +1021,14 @@
       g.fillStyle = '#b23a34'; g.fillRect(9, 32, 30, 4);             // 红被子
       g.fillStyle = '#f7f4ea'; g.fillRect(12, 23, 9, 3);             // 枕头
       g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(7, 36, 34, 2);     // 床底阴影
+      return;
+    }
+    if (kind === 'door') {
+      // 一扇木门：竖长门板 + 上下横档 + 右下角金属把手
+      g.fillStyle = '#a9763f'; g.fillRect(14, 5, 20, 38);
+      g.fillStyle = '#7d532b'; g.fillRect(14, 5, 20, 3); g.fillRect(14, 40, 20, 3);
+      g.fillStyle = '#c9a878'; g.fillRect(18, 9, 4, 29); g.fillRect(27, 9, 4, 29);
+      g.fillStyle = '#d7d2c4'; g.fillRect(29, 24, 3, 4);
       return;
     }
     if (kind === 'tool_stone' || kind === 'tool_iron' || kind === 'tool_diamond' || kind === 'tool_wood' || kind === 'tool_axe') {
@@ -1408,6 +1475,11 @@
         var 另一半 = 同床另一半(hit.x, hit.y, hit.z);
         if (另一半) setBlock(hit.x + 另一半.x, hit.y, hit.z + 另一半.z, 0);
       }
+      // 挖门任意一半：整扇门一起消失，只掉一扇门
+      if (hit.id >= 20 && hit.id <= 27) {
+        var dOther = 门另一半(hit.x, hit.y, hit.z);
+        if (dOther) setBlock(hit.x, hit.y + dOther, hit.z, 0);
+      }
       setBlock(hit.x, hit.y, hit.z, 0);
       spawnParticles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, def ? def.color : '#888888', 9);
       var drop = (def && def.drop) || hit.id;
@@ -1518,6 +1590,28 @@
     return null;
   }
 
+  // 门的另一半只可能在同一格的正上或正下，返回 +1 / -1 / 0（没有）
+  function 门另一半(x, y, z) {
+    if (y + 1 < WH) { var up = getBlock(x, y + 1, z); if (up >= 20 && up <= 27) return 1; }
+    if (y - 1 >= 0) { var dn = getBlock(x, y - 1, z); if (dn >= 20 && dn <= 27) return -1; }
+    return 0;
+  }
+  // 开关门：两格各自 ±4 切换开关位，朝向和上下格保持不变
+  function toggleDoor(x, y, z) {
+    var id = getBlock(x, y, z);
+    if (!(id >= 20 && id <= 27)) return false;
+    var ys = [y], other = 门另一半(x, y, z);
+    if (other) ys.push(y + other);
+    for (var i = 0; i < ys.length; i++) {
+      var cur = getBlock(x, ys[i], z);
+      if (cur >= 20 && cur <= 27) setBlock(x, ys[i], z, cur >= 24 ? cur - 4 : cur + 4);
+    }
+    var now = getBlock(x, y, z);
+    showTip(BLOCKS[now] && BLOCKS[now].open ? '门开了，可以走进去' : '门关上了');
+    sfx(BLOCKS[now] && BLOCKS[now].open ? 660 : 330, 0.06, 'triangle', 0.06);
+    return true;
+  }
+
   function 床中心(x, y, z) {
     var n = 同床另一半(x, y, z);
     return {
@@ -1600,6 +1694,12 @@
       sfx(520, 0.06, 'triangle', 0.06);
       return true;
     }
+    // 对着门按使用键：开合（门是实体时挡路，开门后能穿过）
+    if (wbHit && wbHit.id >= 20 && wbHit.id <= 27) {
+      toggleDoor(wbHit.x, wbHit.y, wbHit.z);
+      placeCooldown = PLACE_COOLDOWN;
+      return true;
+    }
     var slot = inv[hotbarIndex];
     if (!slot || slot.n <= 0) { showTip('快捷栏这一格是空的'); return false; }
     // 食物不在这里吃：按住放置键由 updateEating 走 1.6 秒进食
@@ -1638,8 +1738,19 @@
       }
       床头 = { x: hx, y: ty, z: hz };
     }
-    setBlock(tx, ty, tz, 放哪个);
-    if (床头) setBlock(床头.x, 床头.y, 床头.z, 19);
+    if (放哪个 === 20) {
+      // 门：按视角决定门板沿 X 还是 Z，一次放上下两格
+      var d = cameraDir();
+      var 沿X = Math.abs(d.x) >= Math.abs(d.z);
+      if (ty + 1 >= WH || getBlock(tx, ty + 1, tz) || 挡自己(tx, ty + 1, tz)) {
+        showTip('门上方没地方放了'); return false;
+      }
+      setBlock(tx, ty, tz, 沿X ? 20 : 22);
+      setBlock(tx, ty + 1, tz, 沿X ? 21 : 23);
+    } else {
+      setBlock(tx, ty, tz, 放哪个);
+      if (床头) setBlock(床头.x, 床头.y, 床头.z, 19);
+    }
     slot.n--;
     // 刚放下的地方有掉落物会被埋住，顺手把它们推出来，别让玩家看着地上的东西捡不到
     for (var li = loots.length - 1; li >= 0; li--) {
@@ -2775,6 +2886,7 @@
     { out: [26, 3], need: [[22, 2], [24, 3]],          desc: '铁锭 + 煤炭熔成金锭（本作没有熔炉，用合成代替）' },
     { out: [25, 1], need: [[23, 3], [22, 2], [16, 2]], desc: '钻石镐：毕业工具，挖矿飞快' },
     { out: [27, 1], need: [[7, 3], [6, 2]],            desc: '床：放下后对着它按使用键，天黑一觉睡到天亮' },
+    { out: [29, 1], need: [[7, 6]],                    desc: '木门：两格高，右键开合，开门后可以穿过' },
     // 铁是没有斧子的补偿：原版原木 3 秒、石头 7.5 秒，徒手差距太大。
     // 加一把铁斧后，木头只吃斧子倍率、石头吃镐子倍率，两条工具线不重叠加成。
     { out: [28, 1], need: [[22, 3], [16, 2]],          desc: '铁斧：砍原木 1 秒，比徒手 3 秒快 3 倍' }
@@ -4415,6 +4527,7 @@
     input: input,
     getBlock: getBlock,
     setBlock: setBlock,
+    collides: function (x, y, z) { return boxCollides(x, y, z, HALF, PHEIGHT); },
     select: function (id) {
       // 走和玩家点击热键栏完全一样的路径：这样手持名称提示（hotname）、
       // 切格冷却、抬手动作都会一起更新，调试时看到的才是真实交互结果。
