@@ -3060,6 +3060,12 @@
   // 背包里的合成是 2×2，工作台才是 3×3，两边各自保存摆法
   var craftGrid = [null, null, null, null, null, null, null, null, null];
   var bagCraftGrid = [null, null, null, null];
+  // 合成界面里选中的材料格：合成面板盖住了背包，必须也能在里面挑材料
+  var craftPick = -1;
+  function craftSelId() {
+    if (craftPick >= 0 && craftPick < INV_SIZE && inv[craftPick]) return inv[craftPick].id;
+    return selectedId();
+  }
 
   function gridItems(g, cols) {
     var cells = [];
@@ -3112,7 +3118,22 @@
     }
     return null;
   }
+  // 合成界面自带的材料栏：36 格（快捷栏 + 储物），点一下选中
+  function renderCraftInv() {
+    var h = '';
+    for (var i = 0; i < INV_SIZE; i++) {
+      var it = inv[i], sel = (craftPick === i || (craftPick < 0 && i === hotbarIndex));
+      h += '<button class="cslot pick' + (sel ? ' sel' : '') + '" data-pick="' + i + '"' +
+        (it ? ' title="' + itemName(it.id) + ' ×' + it.n + '"' : '') + '>' +
+        (it ? '<img src="' + iconURL(it.id) + '"><b>' + (it.n > 1 ? it.n : '') + '</b>' : '') + '</button>';
+    }
+    ['craftInv', 'bagCraftInv'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.innerHTML = h;
+    });
+  }
   function renderCraftGrid() {
+    renderCraftInv();
     [['craftGrid', 'craftOut', craftGrid, 3], ['bagCraftGrid', 'bagCraftOut', bagCraftGrid, 2]].forEach(function (pair) {
       var el = document.getElementById(pair[0]);
       if (!el) return;
@@ -3133,9 +3154,10 @@
     g = g || craftGrid;
     if (i < 0 || i >= g.length) return;
     if (g[i]) { gridTake(i, g); return; }
-    var id = selectedId();
-    if (!id) { showTip('先选中背包里的材料，再点格子'); return; }
+    var id = craftSelId();
+    if (!id) { showTip('先点下面材料栏里的物品，再点格子'); return; }
     if (!takeItems(id, 1)) { showTip('材料不够'); return; }
+    if (craftPick >= 0 && (!inv[craftPick] || inv[craftPick].id !== id)) craftPick = -1;
     g[i] = { id: id, n: 1 };
     saveDirty = true;
     renderHotbar();
@@ -3486,6 +3508,21 @@
       var b = e.target;
       while (b && b !== el && b.getAttribute('data-c') === null) b = b.parentNode;
       if (b && b.getAttribute && b.getAttribute('data-c') !== null) gridTake(+b.getAttribute('data-c'), g);
+    });
+  });
+  ['craftInv', 'bagCraftInv'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      var b = e.target;
+      while (b && b !== el && b.getAttribute('data-pick') === null) b = b.parentNode;
+      if (!b || !b.getAttribute || b.getAttribute('data-pick') === null) return;
+      var i = +b.getAttribute('data-pick');
+      if (!inv[i]) { showTip('这格是空的'); return; }
+      craftPick = i;
+      if (i < HOTBAR_SIZE) selectHotbar(i);
+      renderCraftGrid();
+      showTip('已选材料：' + itemName(inv[i].id) + '，点上面格子放入');
     });
   });
   [['craftOut', craftGrid, 3], ['bagCraftOut', bagCraftGrid, 2]].forEach(function (pair) {
@@ -5208,7 +5245,7 @@
         if (g[i]) gridTake(i, g);
         addItem(id, 1);
         for (var s = 0; s < 9; s++) {
-          if (inv[s] && inv[s].id === id) { selectHotbar(s); break; }
+          if (inv[s] && inv[s].id === id) { selectHotbar(s); craftPick = s; break; }
         }
       }
       gridPut(i, g);
@@ -5227,6 +5264,10 @@
     },
     craftQuickFill: function (recipeIndex, which) {
       quickFill(recipeIndex, which === 'bag' ? bagCraftGrid : craftGrid, which === 'bag' ? 2 : 3);
+    },
+    craftPick: function (i) {
+      if (typeof i === 'number' && inv[i]) { craftPick = i; renderCraftGrid(); }
+      return craftPick;
     },
     skin: function (i) {
       if (i !== undefined) setSkin(i);
