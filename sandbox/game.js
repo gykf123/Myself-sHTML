@@ -12,39 +12,53 @@
   }
 
   /* ===================== 1. 方块定义与贴图 ===================== */
-  var TILE = 16, ATLAS_N = 4, ATLAS = TILE * ATLAS_N;
+  // 图集 4x5：0~15 是原有方块贴图，16~18 是床（顶/侧/底），空出余量方便以后加方块
+  var TILE = 16, ATLAS_N = 5, ATLAS = TILE * ATLAS_N;
 
+  // hard = 徒手挖掉这块方块的秒数，直接对齐原版的破坏时间表：
+  //   泥土/沙子 0.75、草方块 0.9、树叶 0.35、原木 3、木板/工作台 2、石头系 7.5、矿石 15
+  // 矿石按原版÷2 折算成 7.5：这个游戏 7.5 格深的矿洞来回跑一趟远比原版贵，15 秒一块会把挖矿拖成折磨；
+  // 镐子的相对优势（石镐 4 倍、钻石镐 8 倍）仍然按原版给。
+  // tool = 什么工具对它「有效」。只有有效工具才吃倍率，徒手永远 1 倍——这是原版的核心规则：
+  //   石类/矿石/砖 吃镐子，木头类吃斧子（我们没斧子，徒手最快），泥土/沙子任何工具都吃不到加成
   var BLOCKS = {
-    1:  { name: '草方块', top: 0, side: 1, bottom: 2, color: '#5fae37', hard: 0.5 },
-    2:  { name: '泥土',   top: 2, side: 2, bottom: 2, color: '#91613a', hard: 0.5 },
-    3:  { name: '石头',   top: 3, side: 3, bottom: 3, color: '#8b8b8b', hard: 1.9, drop: 9 },
-    4:  { name: '沙子',   top: 4, side: 4, bottom: 4, color: '#e3d49a', hard: 0.5 },
-    5:  { name: '原木',   top: 6, side: 5, bottom: 6, color: '#7a5730', hard: 1.1 },
-    6:  { name: '树叶',   top: 7, side: 7, bottom: 7, color: '#3f7f2c', hard: 0.35 },
-    7:  { name: '木板',   top: 8, side: 8, bottom: 8, color: '#bd9152', hard: 0.7 },
-    8:  { name: '砖块',   top: 9, side: 9, bottom: 9, color: '#a8463c', hard: 1.6 },
-    9:  { name: '圆石',   top: 10, side: 10, bottom: 10, color: '#7d7d7d', hard: 1.9 },
-    10: { name: '煤矿石', top: 11, side: 11, bottom: 11, color: '#414141', hard: 2.3, drop: 24, deep: 0 },
-    11: { name: '铁矿石', top: 12, side: 12, bottom: 12, color: '#b98a5f', hard: 2.5, drop: 22, deep: 0 },
-    12: { name: '金矿石', top: 13, side: 13, bottom: 13, color: '#e4c14b', hard: 2.6, drop: 26, deep: 1 },
-    13: { name: '钻石矿', top: 14, side: 14, bottom: 14, color: '#63d9d0', hard: 3.0, drop: 23, deep: 2 },
+    1:  { name: '草方块', top: 0, side: 1, bottom: 2, color: '#5fae37', hard: 0.9,  tool: 'shovel' },
+    2:  { name: '泥土',   top: 2, side: 2, bottom: 2, color: '#91613a', hard: 0.75, tool: 'shovel' },
+    3:  { name: '石头',   top: 3, side: 3, bottom: 3, color: '#8b8b8b', hard: 7.5,  tool: 'pick', drop: 9 },
+    4:  { name: '沙子',   top: 4, side: 4, bottom: 4, color: '#e3d49a', hard: 0.75, tool: 'shovel' },
+    5:  { name: '原木',   top: 6, side: 5, bottom: 6, color: '#7a5730', hard: 3.0,  tool: 'axe' },
+    6:  { name: '树叶',   top: 7, side: 7, bottom: 7, color: '#3f7f2c', hard: 0.35, tool: 'axe' },
+    7:  { name: '木板',   top: 8, side: 8, bottom: 8, color: '#bd9152', hard: 2.0,  tool: 'axe' },
+    8:  { name: '砖块',   top: 9, side: 9, bottom: 9, color: '#a8463c', hard: 7.5,  tool: 'pick' },
+    9:  { name: '圆石',   top: 10, side: 10, bottom: 10, color: '#7d7d7d', hard: 7.5, tool: 'pick' },
+    10: { name: '煤矿石', top: 11, side: 11, bottom: 11, color: '#414141', hard: 7.5, tool: 'pick', needTier: 1, drop: 24, deep: 0 },
+    11: { name: '铁矿石', top: 12, side: 12, bottom: 12, color: '#b98a5f', hard: 7.5, tool: 'pick', needTier: 2, drop: 22, deep: 0 },
+    12: { name: '金矿石', top: 13, side: 13, bottom: 13, color: '#e4c14b', hard: 7.5, tool: 'pick', needTier: 3, drop: 26, deep: 1 },
+    13: { name: '钻石矿', top: 14, side: 14, bottom: 14, color: '#63d9d0', hard: 7.5, tool: 'pick', needTier: 3, drop: 23, deep: 2 },
     14: { name: '基岩',   top: 15, side: 15, bottom: 15, color: '#2c2c2c', hard: Infinity, unbreakable: true },
-    15: { name: '工作台', top: 8, side: 8, bottom: 8, color: '#b78448', hard: 0.9 }
+    15: { name: '工作台', top: 8, side: 8, bottom: 8, color: '#b78448', hard: 2.0,  tool: 'axe' },
+    // 床：可放置方块，对着它按放置键睡觉；挖掉掉落 27 号物品「床」
+    16: { name: '床', top: 16, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true }
   };
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
+  // speed 是原版「对正确方块」的倍率：木 2 / 石 4 / 铁 6 / 钻石 8。
+  // 我们原本的 2.1/3.2/4.6 太粗，石镐只比木镐快一点，挖石头体感几乎没有差别。
+  // tier：能不能挖出这件矿石（原版木镐挖不出铁，铁镐挖不出钻石）。
   var ITEMS = {
     16: { name: '木棍',   icon: 'stick',  kind: 'mat' },
-    17: { name: '石镐',   icon: 'stone',  kind: 'tool', speed: 2.1 },
-    18: { name: '铁镐',   icon: 'iron',   kind: 'tool', speed: 3.2 },
-    19: { name: '苹果',   icon: 'apple',  kind: 'food', food: 4 },
-    20: { name: '生肉',   icon: 'raw',    kind: 'food', food: 1 },
-    21: { name: '烤肉',   icon: 'cooked', kind: 'food', food: 8 },
+    17: { name: '木镐',   icon: 'wood',   kind: 'tool', tool: 'pick', speed: 2, tier: 1 },
+    18: { name: '石镐',   icon: 'stone',  kind: 'tool', tool: 'pick', speed: 4, tier: 2 },
+    19: { name: '苹果',   icon: 'apple',  kind: 'food', food: 4,   eat: 1.6 },
+    20: { name: '生肉',   icon: 'raw',    kind: 'food', food: 1,   eat: 1.6, cooked: 21 },
+    21: { name: '烤肉',   icon: 'cooked', kind: 'food', food: 8,   eat: 1.6 },
     22: { name: '铁锭',   icon: 'iron',   kind: 'mat' },
     23: { name: '钻石',   icon: 'diamond',kind: 'mat' },
     24: { name: '煤炭',   icon: 'coal',   kind: 'mat' },
-    25: { name: '钻石镐', icon: 'diamond',kind: 'tool', speed: 4.6 },
-    26: { name: '金锭',   icon: 'gold',   kind: 'mat' }
+    25: { name: '钻石镐', icon: 'diamond',kind: 'tool', tool: 'pick', speed: 8, tier: 4 },
+    26: { name: '金锭',   icon: 'gold',   kind: 'mat' },
+    27: { name: '床',     icon: 'bed',    kind: 'bed', place: 16 },
+    28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 }
   };
 
   var SKINS = [
@@ -55,7 +69,12 @@
     { name: '夜行', color: 0x333b4d, css: '#333b4d' },
     { name: '铁甲', color: 0x78909c, css: '#78909c' }
   ];
+  // 皮肤状态：颜色皮肤 mode:'color'，导入的 MC 皮肤 mode:'png'（data 存 PNG 的 dataURL）
+  // skinId 继续保留，等于 skin.i，旧存档/联机包/调试接口都还在用
+  var skin = { mode: 'color', i: 0, data: '' };
   var skinId = 0;
+  var SKIN_NET_MAX = 20000;   // 联机时皮肤数据最多 20KB，再大就只发颜色
+  var skinBurst = 0;          // 连上/换皮/有人加入后，接下来几个位置包带上皮肤数据
 
   var HOTBAR = [1, 2, 3, 4, 5, 6, 7, 8, 9];
   var WORLD = { seedText: 'FESUI', seed: 0 };
@@ -220,9 +239,44 @@
       var n = hashf(x >> 1, y >> 1, 181);
       return mul('#34373b', 0.62 + n * 0.55 + (hashf(x, y, 191) > 0.9 ? 0.26 : 0));
     });
+    // 16 床顶面：木框内一圈白床单，前方（y 小）放一对枕头，后方一条红色被子边
+    tilePixels(16, function (x, y) {
+      var n = hashf(x, y, 211);
+      var frame = x === 0 || x === 15 || y === 0 || y === 15;
+      if (frame) return mul('#6b4a2a', 0.82 + n * 0.3);          // 木头床框
+      if (y <= 5) {
+        // 枕头：中间两格，留出一指宽的缝
+        if (x >= 3 && x <= 12 && y >= 1 && y <= 4 && !(x === 7 || x === 8)) {
+          return mul('#f4f1e6', 0.9 + n * 0.14);
+        }
+        return mul('#eee9dc', 0.9 + n * 0.12);                    // 枕边床单
+      }
+      if (y >= 12) return mul('#b23a34', 0.78 + n * 0.3);         // 红色被子边
+      // 白床单，3 像素一格的浅格纹，远看有布料的层次
+      var grid = ((x + y) % 6 === 0) ? 0.9 : 1;
+      return mul('#e6e0d0', (0.9 + n * 0.12) * grid);
+    });
+    // 17 床侧面：下半截木框，上半截被子 + 白床单
+    tilePixels(17, function (x, y) {
+      var n = hashf(x, y, 223);
+      if (y >= 10) {
+        // 木框：横梁 + 两条腿，中间留出床底的空
+        if (y >= 14 || x <= 1 || x >= 14) return mul('#6b4a2a', 0.8 + n * 0.3);
+        return mul('#3a2a1c', 0.7 + n * 0.3);
+      }
+      if (y >= 7) return mul('#b23a34', 0.76 + n * 0.3);          // 红被子
+      if (x <= 1 || x >= 14) return mul('#6b4a2a', 0.8 + n * 0.3); // 两侧床头板
+      return mul('#e6e0d0', 0.9 + n * 0.14);                      // 白床单
+    });
+    // 18 床底面：木板色
+    tilePixels(18, function (x, y) {
+      var n = hashf(x, y, 233);
+      var seam = (y % 5 === 0) ? 0.72 : 1;
+      return mul('#a87f46', (0.82 + n * 0.3) * seam);
+    });
   }
   paintAtlas();
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].forEach(function (t) { edgeDarken(t, 0.9); });
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].forEach(function (t) { edgeDarken(t, 0.9); });
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.magFilter = THREE.NearestFilter;
@@ -534,6 +588,23 @@
   armPivot.scale.setScalar(0.46);
   camera.add(armPivot);
 
+  // 手臂材质切换：颜色皮肤用纯色，导入的皮肤用 6 面贴图
+  function disposeMat(m) {
+    if (!m) return;
+    if (m.map) m.map.dispose();
+    m.dispose();
+  }
+  function setSleeveColor(hex) {
+    if (!sleeve) return;
+    // 贴图模式下 material 是数组，数组里的纹理由皮肤缓存统一释放
+    if (sleeve.material && sleeve.material.isMaterial) disposeMat(sleeve.material);
+    sleeve.material = new THREE.MeshLambertMaterial({ color: hex });
+    if (hand) {
+      if (hand.material && hand.material.isMaterial) disposeMat(hand.material);
+      hand.material = new THREE.MeshLambertMaterial({ color: 0xdcae86 });
+    }
+  }
+
   // 手持方块：每个方块类型取顶/侧/底三张 tile 做独立纹理，
   // 贴到一个 6 面材质不同的立方体上（比直接切图集 UV 稳，
   // 图集那种做法在这个渲染管线里会整块不显示）
@@ -710,11 +781,27 @@
 
   /* ===================== 4. 玩家 ===================== */
   var HALF = 0.3, PHEIGHT = 1.75, EYE = 1.62;
-  var GRAV = 28, JUMP = 8.6;
-  // 移动速度（格/秒）：原版行走 4.32、疾跑 5.61、潜行 1.30
-  // 手机屏幕视野小，整体上调约 1.25 倍，手感更接近 pc 版
-  var WALK_SPEED = 5.2, SPRINT_SPEED = 7.2, SNEAK_SPEED = 2.0, FLY_SPEED = 10.0;
+  var GRAV = 28;   // 原版重力 28 m/s²（Player#getGravity）
+  // 移动速度（格/秒）：原版行走 4.317、疾跑 5.612、潜行 1.295、飞行 10.89。
+  // 手机屏幕视野小，整体上调约 1.25 倍，手感更接近 pc 版——这个理由保留，
+  // 但四个数的比例必须和原版一致：疾跑/行走 = 1.3、潜行/行走 = 0.3、飞行/行走 = 2.52。
+  // 以前是 7.2/5.2=1.38、2.0/5.2=0.38、10.0/5.2=1.92，潜行太快、飞行太慢，都不像 MC。
+  var WALK_SPEED = 4.317 * 1.25;   // 5.396
+  var SPRINT_SPEED = 5.612 * 1.25; // 7.015
+  var SNEAK_SPEED = 1.295 * 1.25;  // 1.619
+  var FLY_SPEED = 10.89 * 1.25;    // 13.61
+  // 跳跃：原版起跳瞬间速度 8.4 m/s，重力 28 m/s²，跳起高度 8.4²/(2×28) ≈ 1.25 格。
+  // 我们的半隐式欧拉每帧先扣重力再积分，天生比解析解低一截（8.4 实测只有 1.13 格），
+  // 所以按 (v+g·dt/2)²/(2g) ≈ 1.25 反解，取 8.62 在 P 栈负载 15~40fps 下实测都是 1.25~1.28 格。
+  var JUMP = 8.62;
   var sprinting = false, sprintHold = 0, walkBob = 0;
+  var flyDoubleT = 0;        // 双击空格切飞行的窗口
+  var jumpKeyWasDown = false;
+  var jumpLatched = false;   // 这次按键已经用过跳跃，落地前不再触发（原版也不支持按住连跳）
+  var fallStartY = null;     // 起跳/踩空时的 Y，用来算下落高度
+  var jumpStarted = false;   // 这次离地是主动起跳（要扣掉跳跃弧高），还是走空了
+  var jumpArc = 0;           // 这次起跳实际爬升的高度
+  var FALL_SAFE = 3;         // 原版：下落超过 3 格才开始扣血，每多一格 1 点
 
   var P = {
     pos: new THREE.Vector3(8, 30, 8),
@@ -746,7 +833,7 @@
 
   /* ===================== 5. 输入 ===================== */
   var input = {
-    mx: 0, mz: 0, jump: false, sneak: false, mine: false, run: false,
+    mx: 0, mz: 0, jump: false, sneak: false, mine: false, run: false, use: false,
     started: false, lookId: null, stickId: null, lastX: 0, lastY: 0
   };
 
@@ -777,10 +864,28 @@
     if (kind === 'coal') {
       g.fillStyle = '#2d2d2d'; g.fillRect(12, 12, 24, 24); g.fillStyle = '#4a4a4a'; g.fillRect(16, 16, 8, 8); return;
     }
-    if (kind === 'tool_stone' || kind === 'tool_iron' || kind === 'tool_diamond') {
+    if (kind === 'bed') {
+      // 一张床：木框 + 白床单 + 红色枕头，斜一点看出立体
+      g.fillStyle = '#6b4a2a'; g.fillRect(7, 20, 34, 18);            // 木床框
+      g.fillStyle = '#c9a878'; g.fillRect(9, 22, 30, 6);             // 侧面木板
+      g.fillStyle = '#ece7d8'; g.fillRect(9, 28, 30, 8);             // 白床单
+      g.fillStyle = '#b23a34'; g.fillRect(9, 32, 30, 4);             // 红被子
+      g.fillStyle = '#f7f4ea'; g.fillRect(12, 23, 9, 3);             // 枕头
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(7, 36, 34, 2);     // 床底阴影
+      return;
+    }
+    if (kind === 'tool_stone' || kind === 'tool_iron' || kind === 'tool_diamond' || kind === 'tool_wood' || kind === 'tool_axe') {
       g.fillStyle = '#7a5730'; g.save(); g.translate(24, 24); g.rotate(-0.65);
       g.fillRect(-2.5, -14, 5, 30); g.restore();
-      g.fillStyle = kind === 'tool_diamond' ? '#63d9d0' : kind === 'tool_iron' ? '#d9d9d9' : '#999';
+      if (kind === 'tool_axe') {
+        // 斧头：柄旁边一块梯形的铁刃，和镐子的横向刃一眼能分清
+        g.fillStyle = '#d9d9d9';
+        g.beginPath(); g.moveTo(13, 9); g.lineTo(36, 7); g.lineTo(38, 19); g.lineTo(20, 22); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(20, 9, 12, 3);
+        return;
+      }
+      g.fillStyle = kind === 'tool_diamond' ? '#63d9d0' : kind === 'tool_iron' ? '#d9d9d9'
+        : kind === 'tool_wood' ? '#a07a45' : '#999';
       g.fillRect(9, 10, 30, 8);
       g.fillRect(10, 18, 6, 8); g.fillRect(32, 18, 6, 8);
       return;
@@ -804,7 +909,8 @@
     } else if (ITEMS[id]) {
       // 镐子优先按镐子画，剩下的按材料图标画
       var kind = ITEMS[id].kind === 'tool'
-        ? (id === 25 ? 'tool_diamond' : id === 18 ? 'tool_iron' : 'tool_stone')
+        ? (id === 25 ? 'tool_diamond' : id === 18 ? 'tool_stone' : id === 17 ? 'tool_wood'
+          : id === 28 ? 'tool_axe' : 'tool_iron')
         : ITEMS[id].icon;
       drawItemIcon(g, kind);
     } else {
@@ -831,10 +937,32 @@
     }
     return left === 0;
   }
-  function selectedToolSpeed() {
+  function selectedTool() {
     var it = selectedItem();
-    if (!it || !ITEMS[it.id] || ITEMS[it.id].kind !== 'tool') return 1;
-    return ITEMS[it.id].speed || 1;
+    if (!it || !ITEMS[it.id] || ITEMS[it.id].kind !== 'tool') return null;
+    return ITEMS[it.id];
+  }
+  function selectedToolSpeed() {
+    var t = selectedTool();
+    return t ? (t.speed || 1) : 1;
+  }
+  // 工具对方块是否「有效」：原版只有对应工具才吃倍率。镐对石头/矿石/砖有效，
+  // 对泥土、沙子、木头无效；镐子之间还能再分「能不能挖出」——手和木镐挖铁只掉方块不掉锭
+  function toolTier() {
+    var t = selectedTool();
+    return t ? (t.tier || 1) : 1;
+  }
+  function toolMatches(def) {
+    var t = selectedTool();
+    return !!(t && def && def.tool && t.tool === def.tool);
+  }
+  // 挖这块方块实际要几秒：hard / 有效倍率。无效工具永远是徒手速度
+  function breakSeconds(id) {
+    var def = BLOCKS[id];
+    if (!def) return 0.75;
+    if (def.unbreakable) return Infinity;
+    var hard = def.hard || 0.75;
+    return toolMatches(def) ? hard / (selectedTool() ? selectedTool().speed : 1) : hard;
   }
 
   // 先补已有同类堆叠，再放空格子（快捷栏优先，和原版一致）
@@ -966,13 +1094,81 @@
       window.addEventListener('blur', function () { if (el.classList.contains('on')) up(); });
     }
 
-    holdBtn('btnJump', function () { input.jump = true; }, function () { input.jump = false; });
+    holdBtn('btnJump', function () {
+      // 飞了之后跳跃键就是「上升」，不再重复触发双击判定
+      input.jump = true;
+    }, function () { input.jump = false; });
     holdBtn('btnSneak', function () { input.sneak = true; }, function () { input.sneak = false; });
     holdBtn('btnRun', function () { input.run = true; }, function () { input.run = false; });
-    holdBtn('btnPlace', function () { placeBlock(); }, null);
+    // 放置键＝原版右键：按住连续放（0.2 秒一个），手持食物则按住进食
+    holdBtn('btnPlace', function () { input.use = true; }, function () { input.use = false; });
     // 攻击键：按下即挥击，按住不放则持续挖掘方块（和手机版一致）
     holdBtn('btnHit', function () { attack(true); input.mine = true; },
                       function () { input.mine = false; });
+
+    bindDesktop();
+  }
+
+  /* ---------- 桌面键鼠：WASD / 空格 / 潜行 / 鼠标左右键 / 滚轮 / 1-9 ---------- */
+  function bindDesktop() {
+    var keyMap = {
+      'KeyW': 'mz+', 'KeyS': 'mz-', 'KeyA': 'mx-', 'KeyD': 'mx+',
+      'ArrowUp': 'mz+', 'ArrowDown': 'mz-', 'ArrowLeft': 'mx-', 'ArrowRight': 'mx+'
+    };
+    var down = {};
+    document.addEventListener('keydown', function (e) {
+      if (!input.started) return;
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4' ||
+          e.code === 'Digit5' || e.code === 'Digit6' || e.code === 'Digit7' || e.code === 'Digit8' ||
+          e.code === 'Digit9') {
+        selectHotbar(+e.code.slice(5) - 1);
+        return;
+      }
+      if (e.code === 'KeyE') { document.getElementById('btnBag').click(); return; }
+      if (e.code === 'KeyF' && !e.repeat) { toggleFly(); return; }
+      if (e.code === 'Space') { input.jump = true; e.preventDefault(); return; }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { input.run = true; return; }
+      if (e.code === 'ControlLeft' || e.code === 'KeyC') { input.sneak = true; return; }
+      if (keyMap[e.code]) {
+        down[e.code] = 1;
+        input.mx = (down['KeyA'] || down['ArrowLeft'] ? -1 : 0) + (down['KeyD'] || down['ArrowRight'] ? 1 : 0);
+        input.mz = (down['KeyW'] || down['ArrowUp'] ? 1 : 0) + (down['KeyS'] || down['ArrowDown'] ? -1 : 0);
+        e.preventDefault();
+      }
+    });
+    document.addEventListener('keyup', function (e) {
+      if (e.code === 'Space') { input.jump = false; return; }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { input.run = false; return; }
+      if (e.code === 'ControlLeft' || e.code === 'KeyC') { input.sneak = false; return; }
+      if (keyMap[e.code]) {
+        delete down[e.code];
+        input.mx = (down['KeyA'] || down['ArrowLeft'] ? -1 : 0) + (down['KeyD'] || down['ArrowRight'] ? 1 : 0);
+        input.mz = (down['KeyW'] || down['ArrowUp'] ? 1 : 0) + (down['KeyS'] || down['ArrowDown'] ? -1 : 0);
+      }
+    });
+    // 鼠标：左键按住挖、右键按住放；滚轮切格（原版）
+    canvas.addEventListener('mousedown', function (e) {
+      if (!input.started) return;
+      if (e.button === 0) { input.mine = true; pulseCrosshair(); }
+      else if (e.button === 2) { input.use = true; }
+    });
+    window.addEventListener('mouseup', function (e) {
+      if (e.button === 0) input.mine = false;
+      else if (e.button === 2) input.use = false;
+    });
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    canvas.addEventListener('wheel', function (e) {
+      if (!input.started) return;
+      e.preventDefault();
+      // 滚轮向下 = 下一格（原版方向）
+      selectHotbar((hotbarIndex + (e.deltaY > 0 ? 1 : -1) + HOTBAR_SIZE) % HOTBAR_SIZE);
+    }, { passive: false });
+    window.addEventListener('blur', function () {
+      input.mine = false; input.use = false; input.jump = false;
+      input.sneak = false; input.run = false; input.mx = 0; input.mz = 0;
+    });
   }
 
   function clampPitch() {
@@ -1006,68 +1202,149 @@
     return null;
   }
 
-  var BREAK_TIME = 0.42;
   var mineTimer = 0, mineBar = document.querySelector('#minebar i'), mineBarBox = document.getElementById('minebar');
   var 挖掘提示冷却 = 0;
+  // 挖掘进度记在「当前这一格」上，换格子就归零（原版对另一个方块下手的瞬间进度条重来）
+  var mineKey = '';
+  var mineTickT = 0;        // 距离上一次「敲击」的秒数，每 0.25 秒一次，和原版连击音一致
+  var MINE_TICK = 0.25;
 
   function currentHit() {
     return raycast(camera.position, cameraDir(), 6.5);
   }
 
-  function breakSeconds(id) {
-    var def = BLOCKS[id];
-    if (!def) return BREAK_TIME;
-    if (def.unbreakable) return Infinity;
-    var hard = def.hard || 0.6;
-    var speed = selectedToolSpeed();
-    // 镐子只对石头/矿石/砖块明显加速；挖草方块拿镐子不占便宜
-    var 石类 = (id === 3 || id === 8 || id === 9 || (id >= 10 && id <= 14) || id === 15);
-    if (石类 && speed > 1) speed = 1 + (speed - 1) * 1.6;
-    return Math.max(0.12, BREAK_TIME + hard * 0.42 / speed);
+  function mineReset() {
+    mineTimer = 0;
+    mineKey = '';
+    mineTickT = 0;
+    if (mineBarBox) mineBarBox.style.opacity = 0;
+    if (mineBar) mineBar.style.width = '0%';
+  }
+
+  // 挖矿敲击音：原版是木头「咚咚」/石头「咔咔」那种闷响，用短促的下滑音近似
+  function mineSfx(id) {
+    var def = BLOCKS[id] || {};
+    var stone = def.tool === 'pick';
+    sfx(stone ? 190 + Math.random() * 30 : 300 + Math.random() * 40, 0.055, 'square', 0.055);
+  }
+
+  // 挖掘时每 0.25 秒掉几片碎屑（原版是方块贴图碎粒，这里用同一张贴图的小方块）
+  function mineDust(hit, color) {
+    for (var i = 0; i < 3; i++) {
+      if (particles.length > 150) break;
+      var m = BLOCKS[hit.id] ? new THREE.Mesh(pBlockGeo, pBlockMat(hit.id)) : new THREE.Mesh(pGeo, pMat(color));
+      // 从被敲的那一面中心附近喷出来
+      var cx = hit.x + 0.5 + hit.nx * 0.52, cy = hit.y + 0.5 + hit.ny * 0.52, cz = hit.z + 0.5 + hit.nz * 0.52;
+      m.position.set(cx + (Math.random() - 0.5) * 0.55, cy + (Math.random() - 0.5) * 0.55, cz + (Math.random() - 0.5) * 0.55);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      m.scale.setScalar(1.2 + Math.random() * 1.3);
+      scene.add(m);
+      particles.push({
+        m: m,
+        vx: -hit.nx * 1.4 + (Math.random() - 0.5) * 1.6,
+        vy: -hit.ny * 1.4 + Math.random() * 2.2,
+        vz: -hit.nz * 1.4 + (Math.random() - 0.5) * 1.6,
+        life: 0.35 + Math.random() * 0.3
+      });
+    }
   }
 
   function doMine(dt) {
     if (挖掘提示冷却 > 0) 挖掘提示冷却 -= dt;
-    if (!input.mine) {
-      mineTimer = 0;
-      if (mineBarBox) mineBarBox.style.opacity = 0;
-      return;
-    }
+    // 松开立刻归零：原版松手进度条马上消失，下次按住从头开始
+    if (!input.mine) { if (mineTimer || mineKey) mineReset(); return; }
     var hit = currentHit();
-    if (!hit) {
-      mineTimer = 0;
-      if (mineBarBox) mineBarBox.style.opacity = 0;
-      return;
-    }
+    if (!hit) { if (mineTimer || mineKey) mineReset(); return; }
+    var key = hit.x + ',' + hit.y + ',' + hit.z;
+    // 换目标：进度直接归零，不能把上一块的进度带过来
+    if (key !== mineKey) { mineTimer = 0; mineTickT = 0; mineKey = key; }
     var def = BLOCKS[hit.id];
     var need = breakSeconds(hit.id);
     if (!isFinite(need)) {
-      mineTimer = 0;
-      if (mineBarBox) mineBarBox.style.opacity = 0;
+      mineReset();
       if (挖掘提示冷却 <= 0) { showTip('基岩挖不动，换地方吧'); 挖掘提示冷却 = 2; }
       return;
     }
-    mineTimer += dt;
+    mineTimer += dt * (window.__mc && window.__mc.mineScale ? window.__mc.mineScale : 1);
+    mineTickT += dt;
     if (mineBarBox) mineBarBox.style.opacity = 1;
     if (mineBar) mineBar.style.width = Math.min(100, mineTimer / need * 100) + '%';
+    // 连击：挥手臂 + 碎屑 + 敲击音
+    if (mineTickT >= MINE_TICK && mineTimer < need) {
+      mineTickT -= MINE_TICK;
+      var col = def ? def.color : '#888888';
+      mineDust(hit, col);
+      mineSfx(hit.id);
+      vibrate(4);
+      swingT = Math.max(swingT, 0.55);
+    }
     if (mineTimer >= need) {
-      mineTimer = 0;
+      mineReset();
+      mineCount++;
+      if (hit.id === 5) woodMined++;
       setBlock(hit.x, hit.y, hit.z, 0);
       spawnParticles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, def ? def.color : '#888888', 9);
       var drop = (def && def.drop) || hit.id;
-      addItem(drop, 1);
-      mineCount++;
-      if (hit.id === 5) woodMined++;
-      // 树叶偶尔掉苹果，挖草偶尔掉小麦种子位置留给后续版本；这里只给能吃的
-      if (hit.id === 6 && Math.random() < 0.22) addItem(19, 1);
+      // 矿石要够级别的镐子才挖得出东西（原版：木镐挖铁矿什么都不掉）
+      var got = true;
+      if (def && def.needTier && toolTier() < def.needTier) {
+        got = false;
+        showTip('这个矿要更好的镐子才挖得出来');
+      }
+      if (got) {
+        dropLoot(drop, 1, hit.x, hit.y, hit.z);
+        // 树叶偶尔掉苹果，和原版树叶掉树苗/苹果的手感一致
+        if (hit.id === 6 && Math.random() < 0.22) dropLoot(19, 1, hit.x, hit.y, hit.z);
+      }
       saveDirty = true;
       renderHotbar();
       swing();
-      sfx(hit.id === 3 || hit.id === 9 || (hit.id >= 10 && hit.id <= 14) ? 180 : 320, 0.06, 'square', 0.09);
+      sfx(hit.id === 3 || hit.id === 9 || (hit.id >= 10 && hit.id <= 14) ? 180 : 320, 0.07, 'square', 0.09);
       vibrate(12);
     }
   }
 
+  /* ---------- 进食：原版按住右键 1.6 秒吃完，中途移动/收手就打断 ---------- */
+  var eatT = 0, eatSlot = -1;
+  var EAT_TIME_FULL = 1.6;    // 原版 32 tick
+  var EAT_TIME_TOUCH = 0.8;   // 手机：原版的一半，手指按 1.6 秒太憋屈
+  var 触摸设备 = ('ontouchstart' in window);
+  var eatBar = document.querySelector('#eatbar i'), eatBarBox = document.getElementById('eatbar');
+
+  function updateEating(dt) {
+    var slot = inv[hotbarIndex];
+    var foodDef = slot && ITEMS[slot.id] && ITEMS[slot.id].kind === 'food' ? ITEMS[slot.id] : null;
+    var abort = !foodDef || food >= MAX_FOOD || !input.use || Math.hypot(input.mx, input.mz) > 0.15;
+    if (abort) {
+      if (eatT > 0 && eatBarBox) eatBarBox.style.opacity = 0;
+      eatT = 0;
+      eatSlot = -1;
+      return;
+    }
+    if (eatSlot !== hotbarIndex) { eatSlot = hotbarIndex; eatT = 0; }
+    // 触屏设备（有触摸事件）用 0.8 秒，桌面用原版的 1.6 秒
+    var need = 触摸设备 ? EAT_TIME_TOUCH : EAT_TIME_FULL;
+    eatT += dt;
+    if (eatBarBox) { eatBarBox.style.opacity = 1; }
+    if (eatBar) eatBar.style.width = Math.min(100, eatT / need * 100) + '%';
+    // 咀嚼声：每 0.25 秒一下，和原版 eat 音效的节奏一致
+    if (Math.floor((eatT - dt) / 0.25) !== Math.floor(eatT / 0.25)) sfx(300 + Math.random() * 60, 0.05, 'sine', 0.05);
+    if (eatT >= need) {
+      var gain = foodDef.food || 2;
+      var 吃掉的 = slot.id;
+      food = Math.min(MAX_FOOD, food + gain);
+      slot.n--;
+      if (slot.n <= 0) inv[hotbarIndex] = null;
+      eatT = 0;
+      if (eatBarBox) eatBarBox.style.opacity = 0;
+      saveDirty = true;
+      renderHotbar(); renderVitals();
+      showTip('吃了' + itemName(吃掉的) + '，饥饿 +' + gain);
+      sfx(520, 0.08, 'sine', 0.07);
+    }
+  }
+
+  // 立即吃掉当前手持食物（调试 / 旧接口保留）
   function eatSelected() {
     var slot = inv[hotbarIndex];
     if (!slot || !ITEMS[slot.id] || ITEMS[slot.id].kind !== 'food') return false;
@@ -1077,39 +1354,179 @@
     food = Math.min(MAX_FOOD, food + gain);
     slot.n--;
     if (slot.n <= 0) inv[hotbarIndex] = null;
+    saveDirty = true;
     renderHotbar(); renderVitals();
     showTip('吃了' + 名 + '，饥饿 +' + gain);
     sfx(520, 0.08, 'sine', 0.07);
     return true;
   }
 
-  var placeCooldown = 0;
-  function placeBlock() {
-    if (placeCooldown > 0) return;
-    var slot = inv[hotbarIndex];
-    if (!slot || slot.n <= 0) { showTip('快捷栏这一格是空的'); return; }
-    if (eatSelected()) return;
-    if (!BLOCKS[slot.id]) { showTip('这个是工具或材料，不能放置'); return; }
+  // 睡觉：准星对着床方块（距离 6.5 内）时按放置键，天黑且附近没怪就一觉睡到清晨
+  function sleepInBed() {
     var hit = currentHit();
-    if (!hit) return;
+    if (!hit || !BLOCKS[hit.id] || !BLOCKS[hit.id].bed) return false;
+    if (!isNight) { showTip('天还亮着，等入夜再躺下'); return true; }
+    var near = 0;
+    for (var i = 0; i < mobs.length; i++) {
+      if (mobs[i].pos.distanceTo(P.pos) < 9) near++;
+    }
+    if (near > 0) {
+      showTip('附近还有 ' + near + ' 只怪，先清干净才睡得着');
+      sfx(150, 0.12, 'square', 0.06);
+      return true;
+    }
+    hp = Math.min(MAX_HP, hp + 6);
+    food = Math.max(0, food - 1);
+    tod = 0.03;                 // 推到日出之后
+    applyTime();
+    saveDirty = true;
+    renderVitals();
+    achSet('sleep', 1);
+    spawnParticles(P.pos.x, P.pos.y + 0.7, P.pos.z, '#ffd9a0', 10);
+    sfx(420, 0.28, 'sine', 0.06);
+    showTip('睡了一觉，天亮了 · 生命 +6');
+    return true;
+  }
+
+  var placeCooldown = 0;
+  var PLACE_COOLDOWN = 0.2;    // 原版按住右键约 4 tick 放一个（0.2 秒）
+  function placeBlock() {
+    if (placeCooldown > 0) return false;
+    // 先看准星是不是指着床：是就睡觉，不看手上拿的是什么
+    if (sleepInBed()) return true;
+    var slot = inv[hotbarIndex];
+    if (!slot || slot.n <= 0) { showTip('快捷栏这一格是空的'); return false; }
+    // 食物不在这里吃：按住放置键由 updateEating 走 1.6 秒进食
+    if (ITEMS[slot.id] && ITEMS[slot.id].kind === 'food') {
+      if (food >= MAX_FOOD) showTip('还不饿，留着待会儿吃');
+      return false;
+    }
+    // 物品号和方块号是两套：床是物品 27、方块 16，这里要换成方块号再放
+    var 放哪个 = slot.id;
+    if (ITEMS[slot.id] && ITEMS[slot.id].place) 放哪个 = ITEMS[slot.id].place;
+    if (!BLOCKS[放哪个]) { showTip('这个是工具或材料，不能放置'); return false; }
+    var hit = currentHit();
+    if (!hit) return false;
     var tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
-    if (ty < 0 || ty >= WH) return;
-    if (getBlock(tx, ty, tz)) return;
+    if (ty < 0 || ty >= WH) return false;
+    if (getBlock(tx, ty, tz)) return false;
     // 不能卡在自己身体里
     var px = P.pos.x, py = P.pos.y, pz = P.pos.z;
     if (tx + 1 > px - HALF && tx < px + HALF &&
         ty + 1 > py && ty < py + PHEIGHT &&
-        tz + 1 > pz - HALF && tz < pz + HALF) return;
-    setBlock(tx, ty, tz, slot.id);
+        tz + 1 > pz - HALF && tz < pz + HALF) return false;
+    setBlock(tx, ty, tz, 放哪个);
     slot.n--;
+    // 刚放下的地方有掉落物会被埋住，顺手把它们推出来，别让玩家看着地上的东西捡不到
+    for (var li = loots.length - 1; li >= 0; li--) {
+      var lp = loots[li].m.position;
+      if (Math.floor(lp.x) === tx && Math.floor(lp.y) === ty && Math.floor(lp.z) === tz) lp.y = ty + 1.1;
+    }
     if (slot.n <= 0) inv[hotbarIndex] = null;
     placeCount++;
     saveDirty = true;
     renderHotbar();
-    placeCooldown = 0.18;
+    placeCooldown = PLACE_COOLDOWN;
     swing();
     sfx(480, 0.05, 'triangle', 0.07);
     vibrate(8);
+    return true;
+  }
+
+  // 按住放置键连放：按一下放一个，按住每 0.2 秒放一个
+  function updatePlacing(dt) {
+    if (!input.use) return;
+    placeBlock();
+  }
+
+  /* ===================== 6.5 掉落物 ===================== */
+  // 原版：挖掉的方块变成掉落物，走上去自动吸进背包。
+  // 我们之前是「挖掉直接进背包」，少了这个很标志性的环节。
+  // 实体：0.25 格厚的方片贴方块图标，会自转、会被地面接住、会向上飘一下。
+  var LOOT_MAX = 60;            // 同时最多 60 个，超了就让最早的直接进背包
+  var LOOT_PICK = 1.5;          // 原版吸附半径约 1.5 格
+  var LOOT_LIFE = 300;          // 5 分钟后消失
+  var loots = [];
+  // 原版掉落物是 0.25 格见方的小方块，旋转时六个面都能看到方块贴图。
+  // 之前做成了压扁的片子，转到侧面就成一条看不见的线，捡起来像凭空消失
+  var lootGeo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
+  var lootMatCache = {};
+  // 掉落物直接用方块侧面贴图：不用 TextureLoader 去加载 dataURL，
+  // 原来每个掉落物都 new 一个 loader + material，掉几十个就全是 WebGL 资源泄漏
+  function lootMat(id) {
+    var key = 'lm' + id;
+    if (lootMatCache[key]) return lootMatCache[key];
+    var m = new THREE.MeshBasicMaterial({ map: blockSideTex(id), fog: true });
+    lootMatCache[key] = m;
+    return m;
+  }
+
+  function lootTake(it) {
+    if (!it) return;
+    addItem(it.id, it.n);
+    renderHotbar();
+    if (!bagEl.classList.contains('hide')) renderBag();
+    sfx(660 + Math.random() * 80, 0.05, 'sine', 0.05);
+    saveDirty = true;
+  }
+
+  function dropLoot(id, n, x, y, z) {
+    if (loots.length >= LOOT_MAX) {
+      // 满了：最早的那个直接进背包（避免掉落物堆到永远捡不完）
+      var old = loots.shift();
+      scene.remove(old.m);
+      lootTake({ id: old.id, n: old.n });
+    }
+    var mesh = new THREE.Mesh(lootGeo, lootMat(id));
+    mesh.position.set(x + 0.5 + (Math.random() - 0.5) * 0.4, y + 0.45 + Math.random() * 0.2, z + 0.5 + (Math.random() - 0.5) * 0.4);
+    scene.add(mesh);
+    loots.push({
+      m: mesh, id: id, n: n,
+      vx: (Math.random() - 0.5) * 1.6,
+      vy: 2.2 + Math.random() * 1.2,
+      vz: (Math.random() - 0.5) * 1.6,
+      life: LOOT_LIFE, onGround: false, spin: Math.random() * Math.PI * 2
+    });
+  }
+
+  function updateLoots(dt) {
+    for (var i = loots.length - 1; i >= 0; i--) {
+      var L = loots[i], m = L.m;
+      L.life -= dt;
+      if (L.life <= 0) { scene.remove(m); loots.splice(i, 1); continue; }
+      var dx = P.pos.x - m.position.x, dy = (P.pos.y + 0.6) - m.position.y, dz = P.pos.z - m.position.z;
+      var d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!dead && d < LOOT_PICK) {
+        // 吸附：越近吸得越快，和原版「物品飞过来」一致
+        var pull = 14 * dt / Math.max(0.35, d);
+        m.position.x += dx * pull; m.position.y += dy * pull; m.position.z += dz * pull;
+        if (d < 0.75) {
+          scene.remove(m);
+          loots.splice(i, 1);
+          lootTake(L);
+          continue;
+        }
+        L.vx *= 0.86; L.vz *= 0.86; L.vy = 0;
+      } else {
+        L.vy -= 22 * dt;
+        if (L.vy < -18) L.vy = -18;
+        m.position.x += L.vx * dt;
+        m.position.y += L.vy * dt;
+        m.position.z += L.vz * dt;
+        var bx = Math.floor(m.position.x), by = Math.floor(m.position.y), bz = Math.floor(m.position.z);
+        if (getBlock(bx, by, bz)) {
+          // 简单的方块碰撞：落回上一格并停住
+          if (L.vy < 0) { m.position.y = by + 1.02; L.vy = 0; L.onGround = true; }
+          else { m.position.y = by - 0.02; L.vy = 0; }
+        } else {
+          L.onGround = false;
+        }
+        L.vx *= 0.96; L.vz *= 0.96;
+      }
+      L.spin += dt * 2.2;
+      m.rotation.y = L.spin;
+      m.rotation.x = Math.sin(L.spin * 0.6) * 0.25;
+    }
   }
 
   /* ===================== 7. 生物（史莱姆） ===================== */
@@ -1371,6 +1788,22 @@
     if (!pMats[color]) pMats[color] = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), fog: true });
     return pMats[color];
   }
+  // 挖掘碎屑：原版喷出来的是方块自己的贴图碎块，不是纯色小方块。
+  // 用一个正常朝向的方块盒子裁出 0.25 的碎块，正面就能看到草顶/石头纹理
+  var pBlockGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+  // 碎屑/掉落物共用贴图：每个方块一张，按 id 缓存在 pMats 的 't<n>' 键下，
+  // 不要和 pMat(color) 的 'b' 前缀撞键，否则会拿纯色材质去画带贴图的 Mesh
+  function blockSideTex(id) {
+    var key = 't' + id;
+    if (!pMats[key]) pMats[key] = tileTex((BLOCKS[id] || BLOCKS[1]).side);
+    return pMats[key];
+  }
+  function pBlockMat(id) {
+    var key = 'bm' + id;
+    if (pMats[key]) return pMats[key];
+    pMats[key] = new THREE.MeshBasicMaterial({ map: blockSideTex(id), fog: true });
+    return pMats[key];
+  }
 
   function spawnParticles(x, y, z, color, n) {
     for (var i = 0; i < n; i++) {
@@ -1480,10 +1913,15 @@
   }
 
   /* ===================== 10.5 生命 / 饥饿 ===================== */
+  // 原版：生命 20（10 颗心）、饥饿 20（10 个鸡腿），两条都对齐
   var MAX_HP = 20, MAX_FOOD = 20;
   var hp = MAX_HP, food = MAX_FOOD;
   var hurtTimer = 0, regenTimer = 0, starveTimer = 0, foodTimer = 0, sprintFoodTimer = 0;
   var dead = false;
+  // 原版饥饿值 ≥ 18 时每 4 秒回 1 点血，且每次回血扣 0.5 饥饿（"naturalRegeneration" 约 6 点饥饿/点血，
+  // 这里按 UI 只有 20 点整数的量级取 0.5，回满 20 点饥饿刚好回 10 点血，不会一觉饿回去）
+  var REGEN_FOOD_MIN = 18, REGEN_PERIOD = 4, REGEN_FOOD_COST = 0.5;
+  var STARVE_PERIOD = 4;      // 原版饥饿 0 时每 4 秒掉 1 点血
 
   var HEART_SVG = '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="currentColor" stroke="rgba(0,0,0,.45)" stroke-width="1.1" stroke-linejoin="round"/>';
   // 鸡腿：圆润的肉 + 斜着的腿骨
@@ -1547,6 +1985,8 @@
     if (hurtTimer > 0) return;
     hp = Math.max(0, hp - n);
     hurtTimer = 0.5;
+    // 扣血会打断「吃饱回血」的计时，原版被打断一次就要重新数 4 秒
+    regenTimer = 0;
     flashDamage(false);
     sfx(150, 0.13, 'square', 0.14);
     vibrate(50);
@@ -1561,19 +2001,41 @@
     if (hp <= 0) die();
   }
 
+  // 摔落伤害：原版下落超过 3 格才开始扣，高度 h 扣 (h - 3) 点
+  function fallDamage(fallHeight) {
+    if (fallHeight <= FALL_SAFE) return 0;
+    return Math.round(fallHeight - FALL_SAFE);
+  }
+
   function die() {
     if (dead) return;
     dead = true;
     hp = 0;
-    input.mine = false; input.jump = false; input.run = false;
+    input.mine = false; input.jump = false; input.run = false; input.use = false;
     input.mx = 0; input.mz = 0;
     sprinting = false;
     flashDamage(true);
-    showTip('你死了，正在重生…');
+    dropHalfInventory();   // 原版物品掉在死亡点；我们折中：一半进掉落物留在原地，一半留身上
+    showTip('你死了，一半物品掉在原地，正在重生…');
     sfx(90, 0.5, 'sawtooth', 0.16);
     vibrate([60, 60, 120]);
     renderVitals();
     setTimeout(respawn, 1400);
+  }
+
+  // 死亡：背包里每隔一格掉一叠，留在死亡点的地上（原版全部掉，我们只掉一半，温和一点）。
+  // 其他玩法不惩罚：经验/等级这套本作没有
+  function dropHalfInventory() {
+    var dropped = 0;
+    for (var i = 0; i < INV_SIZE; i++) {
+      if (!inv[i]) continue;
+      if (i % 2) continue;
+      var it = inv[i];
+      inv[i] = null;
+      dropLoot(it.id, it.n, P.pos.x - 0.5 + (Math.random() - 0.5) * 1.2, P.pos.y + 1.0, P.pos.z - 0.5 + (Math.random() - 0.5) * 1.2);
+      dropped++;
+    }
+    if (dropped) { renderHotbar(); renderBag(); saveDirty = true; }
   }
 
   function respawn() {
@@ -1583,11 +2045,13 @@
     P.fly = false;
     P.pos.set(8.5, surfaceH(8, 8) + 1.2, 8.5);
     P.vel.set(0, 0, 0);
+    fallStartY = null;
+    jumpStarted = false;
     for (var i = 0; i < 40; i++) streamChunks(P.pos.x, P.pos.z);
     dropPlayerToGround();
     hurtTimer = 1.2;   // 重生保护，避免落地立刻掉血
     renderVitals();
-    showTip('已重生，生命与饥饿已恢复');
+    showTip('已重生，回出生点了');
   }
 
   function updateVitals(dt) {
@@ -1604,21 +2068,21 @@
     foodTimer += dt;
     if (foodTimer > 30 && food > 0) { foodTimer = 0; food = Math.max(0, food - 1); renderVitals(); }
 
-    // 吃饱回血
-    if (food >= 18 && hp < MAX_HP) {
+    // 吃饱回血：饥饿 ≥ 18 时每 4 秒回 1 点
+    if (food >= REGEN_FOOD_MIN && hp < MAX_HP) {
       regenTimer += dt;
-      if (regenTimer > 3.5) {
+      if (regenTimer >= REGEN_PERIOD) {
         regenTimer = 0;
         hp = Math.min(MAX_HP, hp + 1);
-        food = Math.max(0, food - 0.6);
+        food = Math.max(0, food - REGEN_FOOD_COST);
         renderVitals();
       }
     } else regenTimer = 0;
 
-    // 饿肚子掉血
+    // 饿肚子掉血：饥饿 0 时每 4 秒 1 点（原版正常难度）
     if (food <= 0) {
       starveTimer += dt;
-      if (starveTimer > 4) { starveTimer = 0; damagePlayer(1); }
+      if (starveTimer > STARVE_PERIOD) { starveTimer = 0; damagePlayer(1); }
     } else starveTimer = 0;
   }
 
@@ -1710,6 +2174,18 @@
     var len = stickLen;
     if (len > 1) { mx /= len; mz /= len; }
 
+    // 飞行：双击跳跃键切换（原版手机版也是双击空格）。这里是「上升沿」触发，
+    // 按住不放只算一次，和原版一致
+    var jumpDown = !!input.jump;
+    if (!jumpDown) jumpLatched = false;
+    if (jumpDown && !jumpKeyWasDown) {
+      if (flyDoubleT > 0) { toggleFly(); flyDoubleT = 0; }
+      else flyDoubleT = 0.3;      // 300ms 内再按一次才算双击
+    }
+    jumpKeyWasDown = jumpDown;
+    if (flyDoubleT > 0) flyDoubleT -= dt;
+    sneaking = input.sneak && !P.fly;
+
     // 疾跑：按疾跑键，或把摇杆推到最前端保持 0.28 秒
     if (!P.fly && !sneaking && food > 6 && (input.run || (input.mz > 0.88 && stickLen > 0.88))) {
       sprintHold += dt;
@@ -1767,17 +2243,28 @@
 
       P.vel.y -= GRAV * dt;
       if (P.vel.y < -42) P.vel.y = -42;
-      // 潜行时禁跳：一旦跳起来防坠保护就失效，会直接踩空掉下去
-      if (input.jump && P.onGround && !sneaking) { P.vel.y = JUMP; P.onGround = false; }
-      var vyBefore = P.vel.y;
+      // 空中不能跳：原版只有落地（onGround）才能起跳，所以这里必须先判 onGround。
+      // 潜行时也禁跳：一旦跳起来防坠保护就失效，会直接踩空掉下去
+      if (input.jump && P.onGround && !sneaking && !jumpLatched) {
+        P.vel.y = JUMP; P.onGround = false; jumpStarted = true; jumpLatched = true;
+        jumpArc = JUMP * JUMP / (2 * GRAV) + JUMP * dt * 0.6;   // 大约就是起跳后到落回同高度爬升的格数
+      }
       var hitY = moveAxisY(P.vel.y * dt);
       if (hitY < 0) {
         P.onGround = true;
-        if (vyBefore < -15) {
-          damagePlayer(Math.min(12, Math.round((-vyBefore - 15) / 2.6) + 1));
+        // 摔落伤害：原版按下落高度算（>3 格每格 1 点），不看瞬时速度。
+        // 跳跃本身会先上升 ~1.26 格再落回来，这部分不算坠落高度，所以要减掉跳跃弧高
+        if (fallStartY !== null) {
+          var fall = fallStartY - P.pos.y;
+          if (jumpStarted) fall -= jumpArc;
+          // 取 0.4 格的容差：起跳那一帧的积分误差算不进弧高里，
+          // 不加容差时「原地跳一下」会被判成摔了半格
+          var dmg = fallDamage(fall + 0.4);
+          if (dmg > 0) damagePlayer(dmg);
+          fallStartY = null;
         }
-      }
-      else if (P.vel.y < 0) {
+        jumpStarted = false;
+      } else if (P.vel.y < 0) {
         // 落地检测的浮点抖动：脚下 4cm 内有方块就吸回地表，别让 onGround 每几帧闪一次
         if (playerCollides(P.pos.x, P.pos.y - 0.04, P.pos.z)) {
           var snap = Math.ceil(P.pos.y - 0.02);
@@ -1787,6 +2274,9 @@
             P.pos.y = snap;
             P.onGround = true;
             P.vel.y = 0;
+            // 吸附落地也走一次摔落结算（正常不会发生，兜底以防 onGround 闪断漏掉落点）
+            if (fallStartY !== null) { var fd = fallDamage(fallStartY - P.pos.y); if (fd > 0) damagePlayer(fd); fallStartY = null; }
+            jumpStarted = false;
           } else {
             P.onGround = false;
           }
@@ -1794,6 +2284,9 @@
           P.onGround = false;
         }
       }
+      // 记录起跳 / 踩空高度：每次落地后重新记当前高度，和原版一样从「离开地面那一格」起算
+      if (P.onGround) { fallStartY = P.pos.y; }
+      else if (fallStartY === null) { fallStartY = P.pos.y; jumpStarted = false; }
     }
 
     // 兜底：无论如何都不该停在方块内部（掉帧、被方块埋住、联机时抢着放方块）
@@ -1808,6 +2301,7 @@
       // 掉出世界，拉回出生点
       P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5);
       P.vel.set(0, 0, 0);
+      fallStartY = null; jumpStarted = false;
     }
 
     // 潜行压低视角
@@ -1869,6 +2363,11 @@
     saveDirty = true;
     renderHotbar();
     if (!bagEl.classList.contains('hide')) renderBag();
+  // 切格后给放置来个 0.2 秒冷却：原版切格后紧接着右键很少会「隔格误放」，
+  // 我们手机上切格和按放置常常连着点，不加这道锁会刚切完就把方块拍在地上。
+  // 用手持「挥动手臂」的 0.2 秒当视觉提示，和原版换手持物品时的抬手动作对应。
+  placeCooldown = Math.max(placeCooldown, PLACE_COOLDOWN);
+  swingT = Math.max(swingT, 0.4);
     var it = inv[i];
     hotnameEl.textContent = it ? itemName(it.id) + ' ×' + it.n : '空格子';
     hotnameEl.style.opacity = 1;
@@ -1876,9 +2375,132 @@
     hotnameTimer = setTimeout(function () { hotnameEl.style.opacity = 0; }, 1200);
   }
 
+  /* ---------- 背包：拿起 / 放下 / 交换 / 拖拽（原版容器交互） ---------- */
+  var heldItem = null;     // 鼠标「手上」拿着的那一叠
+  var heldEl = null;       // 跟随光标的浮动物品
+  var bagDragSrc = -1;     // HTML5 拖拽的起点格
+
+  function moveHeldFloat(e) {
+    if (!heldEl) return;
+    // 浮动层跟着指针但整体抬高约 44px：手指/鼠标点下一个格子时，
+    // 它不会盖住目标格子，否则真实点击会落到浮动层上（pointer-events:none 只挡命中不挡视觉）
+    heldEl.style.left = (e.clientX + 12) + 'px';
+    heldEl.style.top = (e.clientY - 46) + 'px';
+  }
+  function showHeld() {
+    if (!heldEl) {
+      heldEl = document.createElement('div');
+      heldEl.className = 'helditem';
+      document.body.appendChild(heldEl);
+    }
+    if (!heldItem) { heldEl.style.display = 'none'; return; }
+    heldEl.style.display = 'block';
+    heldEl.innerHTML = '<img src="' + iconURL(heldItem.id) + '"><b>' + (heldItem.n > 1 ? heldItem.n : '') + '</b>';
+  }
+  // 放回背包：先补同类堆叠，再找空格子
+  function stashHeld() {
+    if (!heldItem) return;
+    if (!addItem(heldItem.id, heldItem.n)) dropLoot(heldItem.id, heldItem.n, P.pos.x - 0.5, P.pos.y + 0.5, P.pos.z - 0.5);
+    heldItem = null;
+    showHeld();
+  }
+
+  // 点格子：手上空 → 拿起；手上有 → 放下 / 合并 / 交换
+  function bagClickSlot(i) {
+    var it = inv[i];
+    if (!heldItem) {
+      if (!it) return;
+      heldItem = it;
+      inv[i] = null;
+    } else if (!it) {
+      inv[i] = heldItem;
+      heldItem = null;
+    } else if (it.id === heldItem.id) {
+      // 同类合并（最高 64）
+      var room = STACK_MAX - it.n;
+      if (room > 0) {
+        var mv = Math.min(room, heldItem.n);
+        it.n += mv;
+        heldItem.n -= mv;
+        if (heldItem.n <= 0) heldItem = null;
+      } else {
+        var t = inv[i]; inv[i] = heldItem; heldItem = t;
+      }
+    } else {
+      var tmp = inv[i];
+      inv[i] = heldItem;
+      heldItem = tmp;
+    }
+    saveDirty = true;
+    showHeld();
+    renderBag();
+    renderHotbar();
+  }
+  function slotIndexFrom(e) {
+    var el = e.target;
+    while (el && el !== bagGridEl && el !== bagHotEl) {
+      if (el.getAttribute && el.getAttribute('data-i') !== null) break;
+      el = el.parentNode;
+    }
+    if (!el || !el.getAttribute || el.getAttribute('data-i') === null) return -1;
+    var i = parseInt(el.getAttribute('data-i'), 10);
+    return isNaN(i) ? -1 : i;
+  }
+
+  // 桌面端拖拽：原生 HTML5 drag
+  function bindBagDrag() {
+    function start(e) {
+      var i = slotIndexFrom(e);
+      if (i < 0 || !inv[i]) { e.preventDefault(); return; }
+      if (heldItem) return;   // 手上还拿着东西时不触发拖动，避免状态打架
+      bagDragSrc = i;
+      if (e.dataTransfer) {
+        e.dataTransfer.setData('text/plain', String(i));
+        e.dataTransfer.effectAllowed = 'move';
+      }
+    }
+    function over(e) {
+      if (bagDragSrc < 0) return;
+      if (slotIndexFrom(e) >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+    }
+    function drop(e) {
+      var dst = slotIndexFrom(e);
+      if (bagDragSrc < 0 || dst < 0) { bagDragSrc = -1; return; }
+      e.preventDefault();
+      var src = bagDragSrc;
+      bagDragSrc = -1;
+      if (src === dst) return;
+      bagDragTo(src, dst);
+    }
+    function end() { bagDragSrc = -1; }
+    [bagGridEl, bagHotEl].forEach(function (box) {
+      box.addEventListener('dragstart', start);
+      box.addEventListener('dragover', over);
+      box.addEventListener('drop', drop);
+      box.addEventListener('dragend', end);
+    });
+  }
+
+  // 把 src 格的东西挪到 dst 格：空格就放、同类就合并、不同类就交换
+  function bagDragTo(src, dst) {
+    if (src === dst) return;
+    var a = inv[src], b = inv[dst];
+    if (!a) return;
+    if (!b) { inv[dst] = a; inv[src] = null; }
+    else if (b.id === a.id) {
+      var room = STACK_MAX - b.n;
+      var mv = Math.min(room, a.n);
+      b.n += mv; a.n -= mv;
+      if (a.n <= 0) inv[src] = null;
+    } else { inv[dst] = a; inv[src] = b; }
+    saveDirty = true;
+    renderBag(); renderHotbar();
+  }
+
   function bagSlotHTML(it, i, isHot) {
     var cls = 'bslot' + (isHot && i === hotbarIndex ? ' sel' : '');
-    return '<div class="' + cls + '" data-i="' + i + '">' +
+    // 从快捷栏拖到快捷栏以外的位置时，仍然可以用「点选 + 点目标」的老办法
+    return '<div class="' + cls + '" data-i="' + i + '" draggable="' + (it ? 'true' : 'false') + '">' +
       (it ? '<img src="' + iconURL(it.id) + '"><b>' + (it.n > 1 ? it.n : '') + '</b>' : '') +
       '</div>';
   }
@@ -1892,30 +2514,17 @@
     bagHotEl.innerHTML = h2;
   }
 
-  // 点背包格：与当前选中的快捷栏格交换；点快捷栏格：选中
+  // 点格子：拿起 → 放下 / 交换；点空白处把手上那叠放回背包
   function bagTap(e) {
-    var el = e.target;
-    while (el && el !== bagGridEl && el !== bagHotEl) {
-      if (el.getAttribute && el.getAttribute('data-i') !== null) break;
-      el = el.parentNode;
-    }
-    if (!el || !el.getAttribute || el.getAttribute('data-i') === null) return;
-    var i = parseInt(el.getAttribute('data-i'), 10);
-    if (isNaN(i)) return;
-    if (i < HOTBAR_SIZE) {
-      hotbarIndex = i;
-    } else {
-      var tmp = inv[hotbarIndex];
-      inv[hotbarIndex] = inv[i];
-      inv[i] = tmp;
-    }
-    saveDirty = true;
-    renderBag();
-    renderHotbar();
-    var it = inv[hotbarIndex];
-    if (!bagEl.classList.contains('hide')) {
-      hotnameEl.textContent = it ? itemName(it.id) + ' ×' + it.n : '空格子';
-    }
+    var i = slotIndexFrom(e);
+    if (i < 0) return;
+    // 只认指针事件：浏览器紧接着还会补发一次 click，重复执行会把刚拿起的东西又放回原格
+    if (e.type === 'pointerup') bagClickSlot(i);
+  }
+
+  function closeBag() {
+    if (heldItem) stashHeld();
+    bagEl.classList.add('hide');
   }
 
   /* ===================== 12.5 合成 ===================== */
@@ -1925,10 +2534,17 @@
     { out: [7, 4],  need: [[5, 1]],                    desc: '原木拆成木板，建造和合成的基础' },
     { out: [16, 4], need: [[7, 2]],                    desc: '木板削成木棍，工具把手' },
     { out: [15, 1], need: [[7, 4]],                    desc: '随身工作台，摆下后能继续扩建营地' },
-    { out: [17, 1], need: [[9, 3], [16, 2]],           desc: '石镐：挖石头和矿石明显加速' },
+    // 原版木镐就是木板，敲石头 3.75 秒，正好是徒手的一半；
+    // 少了这一档，开局徒手挖石头太磨人，石镐又得先有石头，死锁
+    { out: [17, 1], need: [[7, 3], [16, 2]],           desc: '木镐：徒手挖石头 7.5 秒，木镐 3.75 秒' },
+    { out: [18, 1], need: [[9, 3], [16, 2]],           desc: '石镐：挖石头比徒手快 4 倍，能挖出铁和煤' },
     { out: [21, 1], need: [[20, 1], [7, 1]],           desc: '生肉烤熟，恢复 8 点饥饿' },
-    { out: [18, 1], need: [[22, 3], [16, 2]],          desc: '铁镐：下洞穴挖矿的主力工具' },
-    { out: [25, 1], need: [[23, 3], [22, 2], [16, 2]], desc: '钻石镐：毕业工具，挖矿飞快' }
+    { out: [26, 3], need: [[22, 2], [24, 3]],          desc: '铁锭 + 煤炭熔成金锭（本作没有熔炉，用合成代替）' },
+    { out: [25, 1], need: [[23, 3], [22, 2], [16, 2]], desc: '钻石镐：毕业工具，挖矿飞快' },
+    { out: [27, 1], need: [[7, 3], [6, 2]],            desc: '床：放下后对着它按使用键，天黑一觉睡到天亮' },
+    // 铁是没有斧子的补偿：原版原木 3 秒、石头 7.5 秒，徒手差距太大。
+    // 加一把铁斧后，木头只吃斧子倍率、石头吃镐子倍率，两条工具线不重叠加成。
+    { out: [28, 1], need: [[22, 3], [16, 2]],          desc: '铁斧：砍原木 1 秒，比徒手 3 秒快 3 倍' }
   ];
 
   function recipeReady(r) {
@@ -2040,7 +2656,14 @@
     achTimer = 0.4;
     achSet('dig', mineCount > 0 ? 1 : 0);
     achSet('wood', woodMined);
-    achSet('stone', invCount(17) > 0 ? 1 : 0);
+    // 石器时代 = 手上有任何一把镐子（物品号改成 17 木镐 / 18 石镐 / … 之后，
+    // 这里原来只认 17，结果合出石镐反而不点亮）
+    var hasPick = false;
+    for (var pi = 0; pi < INV_SIZE; pi++) {
+      var pit = inv[pi];
+      if (pit && ITEMS[pit.id] && ITEMS[pit.id].kind === 'tool' && ITEMS[pit.id].tool === 'pick') { hasPick = true; break; }
+    }
+    achSet('stone', hasPick ? 1 : 0);
     achSet('coal', invCount(24));
     achSet('iron', invCount(22));
     achSet('dia', invCount(23));
@@ -2084,15 +2707,19 @@
   // 背包
   document.getElementById('btnBag').addEventListener('click', function (e) {
     e.stopPropagation();
-    input.mine = false; input.jump = false; input.sneak = false; input.run = false; input.mx = 0; input.mz = 0;
+    input.mine = false; input.jump = false; input.sneak = false; input.run = false;
+    input.mx = 0; input.mz = 0; input.use = false;
     renderBag();
     bagEl.classList.remove('hide');
   });
-  document.getElementById('bagClose').addEventListener('click', function () {
-    bagEl.classList.add('hide');
+  document.getElementById('bagClose').addEventListener('click', closeBag);
+  bagGridEl.addEventListener('pointerup', bagTap);
+  bagHotEl.addEventListener('pointerup', bagTap);
+  // 点面板空白处 = 把手上的东西放回去（原版点物品栏外面是丢弃，这里温和一点放回背包）
+  bagEl.addEventListener('pointerup', function (e) {
+    if (e.target === bagEl && heldItem) stashHeld();
   });
-  bagGridEl.addEventListener('click', bagTap);
-  bagHotEl.addEventListener('click', bagTap);
+  bindBagDrag();
 
   // 菜单
   var menuEl = document.getElementById('menu');
@@ -2109,12 +2736,21 @@
     saveGame();
     location.href = '/';
   });
-  var mFlyBtn = document.getElementById('mFly');
-  mFlyBtn.addEventListener('click', function () {
+  // 切飞行：菜单按钮和「双击跳跃 / 双击空格」共用这一处。
+  // 原版双击空格进入飞行时会给 1 秒左右的「下落免疫」；这里直接清掉坠落记录，
+  // 免得刚起飞就被判一次摔落伤害
+  function toggleFly() {
     P.fly = !P.fly;
     P.vel.set(0, 0, 0);
+    fallStartY = null;
+    jumpStarted = false;
     mFlyBtn.textContent = '切换 飞行模式：' + (P.fly ? '开' : '关');
-    showTip(P.fly ? '飞行模式开启：跳上升 / 潜行下降' : '飞行模式关闭');
+    if (P.fly) showTip('飞行模式开启：跳上升 / 潜行下降');
+  }
+  var mFlyBtn = document.getElementById('mFly');
+  mFlyBtn.addEventListener('click', function () {
+    toggleFly();
+    if (!P.fly) showTip('飞行模式关闭');
   });
   document.getElementById('mSave').addEventListener('click', function () {
     saveGame();
@@ -2148,6 +2784,8 @@
   }
   function 显示面板(id) {
     停止操作();
+    input.use = false;
+    if (id !== 'bag') closeBag();   // 离开背包：手上拿着的东西先放回去
     ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'].forEach(function (k) {
       var el = document.getElementById(k);
       if (el) el.classList.toggle('hide', k !== id);
@@ -2186,12 +2824,198 @@
     if (b && b.getAttribute && b.getAttribute('data-r') !== null) craftRecipe(+b.getAttribute('data-r'));
   });
 
+  /* ===================== 12.7 MC 经典皮肤贴图 ===================== */
+  // 官方 1.8 皮肤（64×64）UV，格式 [x, y, w, h]，顺序：上/下/右/前/左/后
+  var SKIN_UV = {
+    head: { up: [8, 0, 8, 8], down: [16, 0, 8, 8], right: [0, 8, 8, 8], front: [8, 8, 8, 8], left: [16, 8, 8, 8], back: [24, 8, 8, 8] },
+    body: { up: [20, 16, 8, 4], down: [28, 16, 8, 4], right: [16, 20, 4, 12], front: [20, 20, 8, 12], left: [28, 20, 4, 12], back: [32, 20, 8, 12] },
+    armR: { up: [44, 16, 4, 4], down: [48, 16, 4, 4], right: [40, 20, 4, 12], front: [44, 20, 4, 12], left: [48, 20, 4, 12], back: [52, 20, 4, 12] },
+    legR: { up: [4, 16, 4, 4], down: [8, 16, 4, 4], right: [0, 20, 4, 12], front: [4, 20, 4, 12], left: [8, 20, 4, 12], back: [12, 20, 4, 12] },
+    armL: { up: [36, 48, 4, 4], down: [40, 48, 4, 4], right: [32, 52, 4, 12], front: [36, 52, 4, 12], left: [40, 52, 4, 12], back: [44, 52, 4, 12] },
+    legL: { up: [20, 48, 4, 4], down: [24, 48, 4, 4], right: [16, 52, 4, 12], front: [20, 52, 4, 12], left: [24, 52, 4, 12], back: [28, 52, 4, 12] }
+  };
+  // BoxGeometry 材质顺序：+X -X +Y -Y +Z -Z；模型脸朝 -Z，所以按这个顺序取面
+  var SKIN_FACE_ORDER = ['right', 'left', 'up', 'down', 'back', 'front'];
+
+  var skinMats = null;   // 当前本地皮肤的材质缓存
+
+  function skinSizeOk(w, h) {
+    return (w === 64 && h === 64) || (w === 64 && h === 32) || (w === 32 && h === 32);
+  }
+
+  // 从整张皮肤里抠出一个面，单独做一张 canvas + 贴图（像素风不糊）
+  function skinFaceTex(img, rect, scale, flipX) {
+    var w = Math.max(1, Math.round(rect[2] * scale));
+    var h = Math.max(1, Math.round(rect[3] * scale));
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    if (flipX) { g.translate(w, 0); g.scale(-1, 1); }
+    g.drawImage(img,
+      rect[0] * scale, rect[1] * scale, rect[2] * scale, rect[3] * scale,
+      0, 0, w, h);
+    var tx = new THREE.CanvasTexture(cv);
+    tx.magFilter = THREE.NearestFilter;
+    tx.minFilter = THREE.NearestFilter;
+    tx.generateMipmaps = false;
+    if (THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding;
+    return tx;
+  }
+
+  // 一个部件 → 6 个材质；alphaTest 处理皮肤里的透明像素，避免整块发黑
+  function skinPartMats(img, uv, scale, flipX) {
+    var mats = [];
+    for (var i = 0; i < SKIN_FACE_ORDER.length; i++) {
+      mats.push(new THREE.MeshLambertMaterial({
+        map: skinFaceTex(img, uv[SKIN_FACE_ORDER[i]], scale, flipX),
+        transparent: true,
+        alphaTest: 0.5
+      }));
+    }
+    return mats;
+  }
+
+  function buildSkinMats(img, w, h) {
+    // 32×32 当半分辨率，UV 乘 0.5；64×32 只有上半张，左手左脚镜像右手右脚
+    var scale = (w === 32) ? 0.5 : 1;
+    var mirror = (h === 32);
+    return {
+      head: skinPartMats(img, SKIN_UV.head, scale, false),
+      body: skinPartMats(img, SKIN_UV.body, scale, false),
+      armR: skinPartMats(img, SKIN_UV.armR, scale, false),
+      armL: mirror ? skinPartMats(img, SKIN_UV.armR, scale, true) : skinPartMats(img, SKIN_UV.armL, scale, false),
+      legR: skinPartMats(img, SKIN_UV.legR, scale, false),
+      legL: mirror ? skinPartMats(img, SKIN_UV.legR, scale, true) : skinPartMats(img, SKIN_UV.legL, scale, false)
+    };
+  }
+
+  function disposeSkinMats(mats) {
+    if (!mats) return;
+    for (var k in mats) {
+      var arr = mats[k];
+      for (var i = 0; i < arr.length; i++) disposeMat(arr[i]);
+    }
+  }
+
+  function applySleeveSkin(mats) {
+    if (!sleeve || !mats) return;
+    if (sleeve.material && sleeve.material.isMaterial) disposeMat(sleeve.material);
+    // 第一人称手臂的长边朝 Z 轴，和方块人的竖直手臂不一样：
+    // 把袖子的正面纹理换到朝上的大面上，花纹才看得见，端面留给上下两张
+    var a = mats.armR;
+    var view = [a[0], a[1], a[5], a[4], a[2], a[3]];
+    sleeve.material = view;
+    if (hand) {
+      if (hand.material && hand.material.isMaterial) disposeMat(hand.material);
+      hand.material = view;
+    }
+  }
+
+  function avatarParts(a) {
+    return {
+      head: a.headMesh, body: a.bodyMesh,
+      armL: a.armL.userData.mesh, armR: a.armR.userData.mesh,
+      legL: a.legL.userData.mesh, legR: a.legR.userData.mesh
+    };
+  }
+
+  function applySkinMatsToAvatar(a, mats) {
+    if (!a || !mats) return;
+    var p = avatarParts(a);
+    p.head.material = mats.head;
+    p.body.material = mats.body;
+    p.armL.material = mats.armL;
+    p.armR.material = mats.armR;
+    p.legL.material = mats.legL;
+    p.legR.material = mats.legR;
+    // 画了贴图就不需要额外贴两个小黑眼睛了
+    if (a.eyes) { a.eyes[0].visible = false; a.eyes[1].visible = false; }
+  }
+
+  // 退回颜色皮肤：材质换回原来的纯色
+  function resetAvatarMats(a) {
+    if (!a) return;
+    var p = avatarParts(a);
+    p.head.material = a.headMat;
+    p.body.material = a.cloth;
+    p.armL.material = a.cloth;
+    p.armR.material = a.cloth;
+    p.legL.material = a.pants;
+    p.legR.material = a.pants;
+    if (a.eyes) { a.eyes[0].visible = true; a.eyes[1].visible = true; }
+  }
+
+  // 给远端玩家套图片皮肤：图没加载完就先保持默认颜色
+  function applyPeerSkin(a, dataURL) {
+    if (!a || !dataURL) return;
+    a.skinData = dataURL;
+    var img = new Image();
+    img.onload = function () {
+      if (NET.peers[a.id] !== a) return;   // 人已经走了
+      if (!skinSizeOk(img.width, img.height)) return;
+      if (a.skinMats) disposeSkinMats(a.skinMats);
+      a.skinMats = buildSkinMats(img, img.width, img.height);
+      applySkinMatsToAvatar(a, a.skinMats);
+    };
+    img.src = dataURL;
+  }
+
+  // 联机发包用：超过 20KB 就不带图片，别人看到的是颜色皮肤
+  function skinNetData() {
+    if (skin.mode !== 'png' || !skin.data) return '';
+    return skin.data.length <= SKIN_NET_MAX ? skin.data : '';
+  }
+
+  function applySkinTexture(dataURL, silent) {
+    if (!dataURL) return false;
+    var img = new Image();
+    img.onload = function () {
+      if (!skinSizeOk(img.width, img.height)) {
+        showTip('皮肤尺寸需要是 64×64、64×32 或 32×32');
+        return;
+      }
+      // 重新编码一次：去掉文件里的多余信息，存档和联机包都会小很多
+      var cv = document.createElement('canvas');
+      cv.width = img.width; cv.height = img.height;
+      var g = cv.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(img, 0, 0);
+      var 数据 = cv.toDataURL('image/png');
+      var 太大 = 数据.length > SKIN_NET_MAX;
+
+      skin = { mode: 'png', i: skinId, data: 数据 };
+      if (skinMats) disposeSkinMats(skinMats);
+      skinMats = buildSkinMats(img, img.width, img.height);
+      applySleeveSkin(skinMats);
+      // 远端玩家各自有自己的皮肤，这里顺手按他们已收到的图片刷新一遍
+      for (var id in NET.peers) {
+        var a = NET.peers[id];
+        if (a.skinData) applyPeerSkin(a, a.skinData);
+      }
+      if (!silent) {
+        saveDirty = true;
+        skinBurst = 4;
+        showTip(太大
+          ? '皮肤太大，联机时别人看到的是默认皮肤'
+          : '已导入 MC 皮肤');
+      }
+      renderSkinGrid();
+      return true;
+    };
+    img.onerror = function () {
+      if (!silent) showTip('读取图片失败，换一张 PNG 试试');
+    };
+    img.src = dataURL;
+    return true;
+  }
+
   function renderSkinGrid() {
     var grid = document.getElementById('skinGrid');
     if (!grid) return;
     var h = '';
     for (var i = 0; i < SKINS.length; i++) {
-      h += '<div class="skin-card' + (i === skinId ? ' sel' : '') + '" data-s="' + i + '">' +
+      h += '<div class="skin-card' + (i === skinId && skin.mode === 'color' ? ' sel' : '') + '" data-s="' + i + '">' +
         '<span class="skin-dot" style="background:' + SKINS[i].css + '"></span>' + SKINS[i].name + '</div>';
     }
     grid.innerHTML = h;
@@ -2206,6 +3030,28 @@
     while (card && card !== skinGridEl && card.getAttribute('data-s') === null) card = card.parentNode;
     if (card && card.getAttribute && card.getAttribute('data-s') !== null) setSkin(+card.getAttribute('data-s'));
   });
+
+  // 导入本地 PNG 皮肤 / 切回颜色皮肤
+  var skinFileEl = document.getElementById('skinFile');
+  var skinPickEl = document.getElementById('skinPick');
+  if (skinPickEl && skinFileEl) {
+    skinPickEl.addEventListener('click', function () {
+      skinFileEl.value = '';   // 允许重复选同一张图
+      skinFileEl.click();
+    });
+    skinFileEl.addEventListener('change', function () {
+      var f = skinFileEl.files && skinFileEl.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () { applySkinTexture(String(fr.result || '')); };
+      fr.onerror = function () { showTip('读取图片失败，换一张 PNG 试试'); };
+      fr.readAsDataURL(f);
+    });
+  }
+  var skinResetEl = document.getElementById('skinReset');
+  if (skinResetEl) {
+    skinResetEl.addEventListener('click', function () { setSkin(skinId); });
+  }
 
   document.getElementById('mWorld').addEventListener('click', function () {
     var inp = document.getElementById('seedInput');
@@ -2280,7 +3126,7 @@
       var invData = [];
       for (var i = 0; i < INV_SIZE; i++) invData.push(inv[i] ? [inv[i].id, inv[i].n] : 0);
       var obj = {
-        v: 5,
+        v: 6,
         player: { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, pitch: P.pitch },
         edits: ed,
         inv: invData,
@@ -2288,7 +3134,7 @@
         hp: Math.round(hp * 2) / 2,
         food: Math.round(food * 2) / 2,
         seedText: WORLD.seedText,
-        skin: skinId,
+        skin: { mode: skin.mode, i: skin.i, data: skin.data },
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
       };
@@ -2305,7 +3151,18 @@
       if (!obj || !obj.edits) return null;
       edits.clear();
       if (obj.seedText) 世界种子(obj.seedText);
-      skinId = (typeof obj.skin === 'number' && obj.skin >= 0 && obj.skin < SKINS.length) ? obj.skin : 0;
+      // 兼容 v5 的数字皮肤；v6 存的是对象
+      var sv = obj.skin;
+      if (typeof sv === 'number') {
+        skin = { mode: 'color', i: (sv >= 0 && sv < SKINS.length) ? sv : 0, data: '' };
+      } else if (sv && typeof sv === 'object') {
+        var si = (typeof sv.i === 'number' && sv.i >= 0 && sv.i < SKINS.length) ? sv.i : 0;
+        var sd = typeof sv.data === 'string' ? sv.data : '';
+        skin = { mode: (sv.mode === 'png' && sd) ? 'png' : 'color', i: si, data: sd };
+      } else {
+        skin = { mode: 'color', i: 0, data: '' };
+      }
+      skinId = skin.i;
       if (typeof obj.tod === 'number' && obj.tod >= 0 && obj.tod < 1) tod = obj.tod;
       if (obj.ach && typeof obj.ach === 'object') achGot = obj.ach;
       if (typeof obj.hp === 'number' && obj.hp > 0) hp = Math.min(MAX_HP, obj.hp);
@@ -2348,8 +3205,11 @@
 
   function setSkin(i) {
     skinId = (i >= 0 && i < SKINS.length) ? i : 0;
-    if (sleeve && sleeve.material) sleeve.material.color.setHex(SKINS[skinId].color);
+    skin = { mode: 'color', i: skinId, data: '' };
+    setSleeveColor(SKINS[skinId].color);
+    if (skinMats) { disposeSkinMats(skinMats); skinMats = null; }
     saveDirty = true;
+    skinBurst = 4;
     var grid = document.getElementById('skinGrid');
     if (grid) {
       var cards = grid.querySelectorAll('.skin-card');
@@ -2502,6 +3362,8 @@
       var mm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mm.position.y = -h / 2;
       p.add(mm);
+      // 换皮肤贴图时要能拿到里面的 Mesh
+      p.userData.mesh = mm;
       g.add(p);
       return p;
     }
@@ -2518,13 +3380,15 @@
 
     return {
       id: id, name: name, g: g, tag: tag, cloth: mCloth, skin: skin,
+      headMesh: head, bodyMesh: body, headMat: mSkin, pants: mPants, eyes: [eye, eye2],
+      skinData: '', skinMats: null,
       armL: armL, armR: armR, legL: legL, legR: legR,
       pos: new THREE.Vector3(), tgt: new THREE.Vector3(),
       yaw: 0, tyaw: 0, ph: 0, mv: 0, last: performance.now()
     };
   }
 
-  function netAddPeer(id, name, skin) {
+  function netAddPeer(id, name, skin, skinData) {
     if (!id || id === NET.myId) return;
     var a = NET.peers[id];
     if (a) {
@@ -2534,15 +3398,20 @@
         a.tag = makeNameTag(name);
         a.g.add(a.tag);
       }
+      if (skinData && skinData !== a.skinData) applyPeerSkin(a, skinData);
       return;
     }
-    NET.peers[id] = makeAvatar(id, name || ('玩家' + id), skin);
+    a = makeAvatar(id, name || ('玩家' + id), skin);
+    NET.peers[id] = a;
+    // 先按颜色把角色建出来，图片加载完再换材质，不阻塞联机
+    if (skinData) applyPeerSkin(a, skinData);
     netHudPlayers();
   }
 
   function netDropPeer(id) {
     var a = NET.peers[id];
     if (!a) return;
+    if (a.skinMats) disposeSkinMats(a.skinMats);
     scene.remove(a.g);
     delete NET.peers[id];
     netHudPlayers();
@@ -2671,13 +3540,14 @@
     try { m = JSON.parse(raw); } catch (e) { return; }
     switch (m.t) {
       case 'w':   // 欢迎包
+        NET.welcomed = true;
         NET.myId = m.id;
         NET.host = (m.host === m.id);
         NET.on = true;
         if (m.room) NET.room = m.room;
         if (!NET.host && m.seed) applyRemoteSeed(m.seed);
         (m.players || []).forEach(function (p) {
-          if (p.id !== NET.myId) netAddPeer(p.id, p.name, p.skin);
+          if (p.id !== NET.myId) netAddPeer(p.id, p.name, p.skin, p.skinData);
         });
         (m.edits || []).forEach(function (e) { netApplyBlock(e[0], e[1], e[2], e[3]); });
         netHudPlayers();
@@ -2712,7 +3582,9 @@
       case 'pong':
         break;
       case 'j':
-        netAddPeer(m.id, m.name, m.skin);
+        netAddPeer(m.id, m.name, m.skin, m.skinData);
+        // 有新人进来，把自己的图片皮肤再发几遍，别让对方一直看颜色版
+        skinBurst = 4;
         showTip((m.name || '玩家') + ' 加入了游戏');
         break;
       case 'chat':
@@ -2728,8 +3600,16 @@
       case 'st':
         if (m.from === NET.myId) break;
         if (!NET.host && m.seed) applyRemoteSeed(m.seed);
-        var a = NET.peers[m.from] || (netAddPeer(m.from, m.name, m.skin), NET.peers[m.from]);
+        var a = NET.peers[m.from] || (netAddPeer(m.from, m.name, m.skin, m.skinData), NET.peers[m.from]);
         if (!a) break;
+        // skinData 只在连上/换皮后的几个包里带，平时靠 skinMode 判断对方用的是不是图片
+        if (m.skinData && typeof m.skinData === 'string' && m.skinData !== a.skinData) applyPeerSkin(a, m.skinData);
+        if (m.skinMode === 'color' && a.skinMats) {
+          disposeSkinMats(a.skinMats);
+          a.skinMats = null;
+          a.skinData = '';
+          resetAvatarMats(a);
+        }
         if (typeof m.skin === 'number' && SKINS[m.skin] && a.skin !== m.skin) {
           a.skin = m.skin;
           if (a.cloth) a.cloth.color.setHex(SKINS[m.skin].color);
@@ -2767,35 +3647,67 @@
     }
   }
 
+  /* 按候选列表依次试连：收到欢迎包(w)才算成功；没收到就换下一个中继 */
+  function netConnectChain(urls, name, asHost) {
+    NET.chain = urls;
+    NET.chainIdx = 0;
+    NET.welcomed = false;
+    netConnect(urls[0], name, asHost);
+  }
+
+  function netChainNext() {
+    if (!NET.chain || NET.chainIdx + 1 >= NET.chain.length) return false;
+    NET.chainIdx++;
+    NET.welcomed = false;
+    NET.retry = 0;
+    showTip('中继连不上，换下一个试试…');
+    netConnect(NET.chain[NET.chainIdx], NET.myName, NET.host);
+    return true;
+  }
+
   function netConnect(url, name, asHost) {
-    NET.myName = name;
-    NET.host = !!asHost;
+    NET.myName = NET.chain && NET.chainIdx > 0 ? NET.myName : name;
+    NET.host = NET.chain && NET.chainIdx > 0 ? NET.host : !!asHost;
     netPill('连接中…', false);
     try { NET.ws = new WebSocket(url); } catch (e) { showTip('连接失败：' + e.message); netLeave(true); return; }
     NET.ws.onopen = function () {
       NET.retry = 0;
-      netSend({ t: 'hi', name: name, host: asHost ? 1 : 0, key: NET.key || '', skin: skinId, seed: WORLD.seedText });
+      skinBurst = 4;
+      netSend({
+        t: 'hi', name: name, host: asHost ? 1 : 0, key: NET.key || '',
+        skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText
+      });
       if (NET.connT) clearInterval(NET.connT);
       NET.connT = setInterval(function () {
         if (!NET.ws || NET.ws.readyState !== 1) return;
-        netSend({
+        var pkt = {
           t: 'st', x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2),
           yaw: +P.yaw.toFixed(3), pitch: +P.pitch.toFixed(3),
           mv: (Math.hypot(P.vel.x, P.vel.z) > 0.6 || !P.onGround) ? 1 : 0,
-          skin: skinId, seed: WORLD.seedText
-        });
+          skin: skinId, skinMode: skin.mode, seed: WORLD.seedText
+        };
+        // 图片数据体积大，只在连上/换皮/新人加入后的几个包里带，之后靠 skinMode 维持
+        if (skinBurst > 0 && skin.mode === 'png') {
+          pkt.skinData = skinNetData();
+          skinBurst--;
+        }
+        netSend(pkt);
       }, 100);
     };
     NET.ws.onmessage = function (ev) { netHandle(ev.data); };
     NET.ws.onerror = function () { netPill('连接不稳定', false); };
     setTimeout(function () {
       if (NET.on) return;
+      // 还没收到欢迎包且链上还有备选：换下一个中继，别直接判死
+      if (!NET.welcomed && netChainNext()) return;
       netPill('连接失败', false);
       showTip(NET.mode === 'wan'
         ? '连不上中继：确认中继地址可访问（公网要用 wss://），房间码没写错'
         : '连不上房间：确认两台设备在同一个 Wi-Fi，或检查房主 IP');
     }, 6000);
     NET.ws.onclose = function () {
+      // 握手都没完成（没收到 w）就掉线：当作这个中继不可用，试下一个
+      if (!NET.on && !NET.welcomed && netChainNext()) return;
       if (NET.ws && NET.on && NET.retry < 3) {
         NET.retry++;
         netPill('重连中 ' + NET.retry + '/3', false);
@@ -2803,7 +3715,13 @@
           var u = url;
           try { NET.ws = new WebSocket(u); } catch (e) { }
           if (NET.ws) {
-            NET.ws.onopen = function () { netSend({ t: 'hi', name: NET.myName, host: NET.host ? 1 : 0, key: NET.key || '' }); };
+            NET.ws.onopen = function () {
+              skinBurst = 4;
+              netSend({
+                t: 'hi', name: NET.myName, host: NET.host ? 1 : 0, key: NET.key || '',
+                skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText
+              });
+            };
             NET.ws.onmessage = function (ev2) { netHandle(ev2.data); };
             NET.ws.onclose = function () { netLeave(true); };
           }
@@ -2879,7 +3797,26 @@
   }
 
   function netRoomUrl(relay, room) {
-    return relay + '/room/' + encodeURIComponent(String(room || '').toUpperCase());
+    // 中继地址里可能带 ?sharecode=xxx 查询串（网关鉴权用），路径要插在它前面
+    var q = '', i = relay.indexOf('?');
+    if (i >= 0) { q = relay.slice(i); relay = relay.slice(0, i); }
+    return relay + '/room/' + encodeURIComponent(String(room || '').toUpperCase()) + q;
+  }
+
+  /* 中继回退链：首选 WorkBuddy 发布的 Python 中继，回退到 Cloudflare Worker。
+     注意 mcjs.link 的 relay 是 Eaglercraft 的 WebRTC 信令协议，跟我们不兼容，别加进来。 */
+  var RELAY_CHAIN = [
+    'wss://a5eac3df15dbfe5fa.app.workbuddy.host/?sharecode=DDEGNE33WA',
+    'wss://game.fesui.xn--0iv.gay'
+  ];
+
+  /* 组装公网中继候选列表：玩家手填的排最前，其余按回退链去重追加 */
+  function netPublicChain(relay) {
+    var 址 = netTrimRelay(relay), seen = {}, out = [];
+    if (址) { out.push(址); seen[址] = 1; }
+    for (var i = 0; i < RELAY_CHAIN.length; i++)
+      if (!seen[RELAY_CHAIN[i]] && RELAY_CHAIN[i] !== 址) { seen[RELAY_CHAIN[i]] = 1; out.push(RELAY_CHAIN[i]); }
+    return out;
   }
 
   function netMakeCode() {
@@ -2923,7 +3860,7 @@
     NET.room = netMakeCode();
     NET.key = netMakeKey();
     NET.addr = NET.room;
-    netConnect(netRoomUrl(址, NET.room), name, true);
+    netConnectChain(netPublicChain(relay), name, true);
     return true;
   }
 
@@ -2938,7 +3875,7 @@
     NET.room = 码;
     NET.key = '';
     NET.addr = 码;
-    netConnect(netRoomUrl(址, 码), name, false);
+    netConnectChain(netPublicChain(relay), name, false);
     return true;
   }
 
@@ -2985,9 +3922,12 @@
       updatePlayer(dt);
       doMine(dt);
       placeCooldown = Math.max(0, placeCooldown - dt);
+      updatePlacing(dt);
+      updateEating(dt);
       updateMobs(dt);
       updateVitals(dt);
     }
+    updateLoots(dt);
     updateParticles(dt);
     // 昼夜：死亡时时间也继续走，重生后不会停在原地
     tod = (tod + dt / DAY_LEN) % 1;
@@ -3059,7 +3999,9 @@
   /* ===================== 15. 初始化 ===================== */
   function boot() {
     var saved = loadGame();
-    if (sleeve && sleeve.material) sleeve.material.color.setHex(SKINS[skinId].color);
+    setSleeveColor(SKINS[skinId].color);
+    if (skin.mode === 'png' && skin.data) applySkinTexture(skin.data, true);
+    renderSkinGrid();
     var badge = document.getElementById('seedBadge');
     if (badge) badge.textContent = '种子：' + WORLD.seedText;
     var seedIn = document.getElementById('seedInput');
@@ -3081,6 +4023,11 @@
     renderHotbar();
     renderVitals();
     bindTouches();
+    // 触屏设备给一个「触屏」标记，进食时长按屏幕版走 0.8 秒
+    if (触摸设备) document.documentElement.classList.add('ui-touch');
+    // 背包「拿起」的浮动物品跟着指针走
+    window.addEventListener('pointermove', moveHeldFloat);
+    window.addEventListener('pointerdown', moveHeldFloat);
 
     window.addEventListener('resize', function () {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -3095,6 +4042,8 @@
 
   // 调试接口（同时方便自动化测试）
   window.__mc = {
+    // 调试/自动化专用：把挖矿速度按倍数缩放（1 = 原版速度）。只影响 doMine 的累计，不改方块表
+    mineScale: 1,
     P: P,
     input: input,
     getBlock: getBlock,
@@ -3128,8 +4077,34 @@
     hotbar: function (i) { hotbarIndex = i; renderHotbar(); },
     give: function (id, n) { addItem(id, n || 1); renderHotbar(); },
     place: function () { placeBlock(); },
+    // 调试用：把准星指向某格方块的正中心再挖/放，绕开视角瞄准的误差
+    aimAt: function (x, y, z) {
+      var dx = (x + 0.5) - P.pos.x, dy = (y + 0.5) - (P.pos.y + EYE), dz = (z + 0.5) - P.pos.z;
+      P.yaw = Math.atan2(-dx, -dz);
+      P.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      clampPitch();
+      return !!currentHit();
+    },
+    mineAt: function (x, y, z, sec) {
+      window.__mc.aimAt(x, y, z);
+      mineTimer = 0; mineKey = '';
+      var t = 0, step = 1 / 60, limit = sec || 12;
+      while (t < limit) {
+        input.mine = true;
+        doMine(step);
+        t += step;
+        if (!getBlock(x, y, z)) break;
+      }
+      input.mine = false;
+      return { sec: Math.round(t * 100) / 100, left: getBlock(x, y, z) };
+    },
+    hit: function () { return currentHit(); },
+    sel: function () { return inv[hotbarIndex]; },
     look: function (yaw, pitch) { P.yaw = yaw; P.pitch = pitch; clampPitch(); },
-    teleport: function (x, y, z) { P.pos.set(x, y, z); P.vel.set(0, 0, 0); },
+    teleport: function (x, y, z) {
+      P.pos.set(x, y, z); P.vel.set(0, 0, 0);
+      fallStartY = null; jumpStarted = false;   // 传送不算摔落
+    },
     mobs: function () { return mobs.map(function (m) { return [m.pos.x, m.pos.y, m.pos.z, m.hp]; }); },
     clearMobs: function () {
       for (var i = 0; i < mobs.length; i++) scene.remove(mobs[i].obj);
@@ -3144,21 +4119,50 @@
       return true;
     },
     hurt: function (n) { damagePlayer(n === undefined ? 2 : n); },
-    setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; renderVitals(); },
+    setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; regenTimer = 0; renderVitals(); },
     setFood: function (v) { food = Math.max(0, Math.min(MAX_FOOD, v)); renderVitals(); },
     vitals: function () { return [hp, food, dead]; },
     seed: function () { return WORLD.seedText; },
     setSeed: function (t, regen) { applySeed(t, regen !== false); return WORLD.seedText; },
     craft: function (i) { craftRecipe(i); return inv.map(function (x) { return x ? [x.id, x.n] : 0; }); },
     recipes: function () { return RECIPES; },
-    skin: function (i) { if (i !== undefined) setSkin(i); return skinId; },
+    skin: function (i) {
+      if (i !== undefined) setSkin(i);
+      return { mode: skin.mode, i: skin.i, id: skinId, data: skin.data };
+    },
+    applySkin: function (d) { return applySkinTexture(d); },
     eat: eatSelected,
     chat: function (t) { if (chatInput) chatInput.value = t || ''; sendChat(); },
     chatLog: function () { return chatLogEl ? chatLogEl.textContent : ''; },
     exportSave: exportSave,
     spawnMob: trySpawnMob,
     arm: armPivot,
-    attack: attack
+    attack: attack,
+    /* ---- MC 手感相关的测试 / 调试钩子 ---- */
+    mineProgress: function () {
+      if (!mineKey) return 0;
+      var p = mineKey.split(',');
+      var id = getBlock(+p[0], +p[1], +p[2]);
+      var need = breakSeconds(id);
+      return isFinite(need) ? Math.min(1, mineTimer / need) : 0;
+    },
+    breakSeconds: breakSeconds,
+    speeds: function () { return { walk: WALK_SPEED, sprint: SPRINT_SPEED, sneak: SNEAK_SPEED, fly: FLY_SPEED, jump: JUMP, grav: GRAV }; },
+    count: function (id) { var n = 0; for (var i = 0; i < INV_SIZE; i++) if (inv[i] && inv[i].id === id) n += inv[i].n; return n; },
+    loots: function () { return loots.map(function (L) { return [L.id, L.n, Math.round(L.m.position.x * 100) / 100, Math.round(L.m.position.y * 100) / 100, Math.round(L.m.position.z * 100) / 100]; }); },
+    clearLoots: function () { loots.forEach(function (L) { scene.remove(L.m); }); loots.length = 0; },
+    rawInv: function () { return inv; },
+    refreshInv: function () { renderHotbar(); renderBag(); saveDirty = true; },
+    clearInv: function () { for (var i = 0; i < INV_SIZE; i++) inv[i] = null; hotbarIndex = 0; renderHotbar(); renderBag(); saveDirty = true; },
+    held: function () { return heldItem ? [heldItem.id, heldItem.n] : null; },
+    bagClick: function (i) { bagClickSlot(i); },
+    bagDragTo: function (a, b) { bagDragTo(a, b); },
+    openBag: function () { renderBag(); bagEl.classList.remove('hide'); },
+    closeBag: closeBag,
+    fly: function (on) { if (!!on !== P.fly) toggleFly(); return P.fly; },
+    // 掉落物上限测试用：直接在地图上撒一个掉落物（x,y,z 是方块格坐标）
+    dropLoot: function (id, n, x, y, z) { dropLoot(id, n || 1, x, y, z); return loots.length; },
+    eatState: function () { return { t: eatT, need: 触摸设备 ? EAT_TIME_TOUCH : EAT_TIME_FULL }; }
   };
 
   document.getElementById('btnStart').addEventListener('click', function () {

@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""小小沙盒 · Python 中继（WorkBuddy 发布用）
+
+和 Node 版（sandbox/relay/server.js）、CF Worker 版（relay-worker/）协议完全一致：
+  连接   ws(s)://<host>/room/<4~12 位大写字母数字房间码>
+  消息   JSON 文本帧
+    hi   {name,host,key,skin,skinMode,skinData,seed}  握手
+    w    {id,host,room,players,hostName,edits}        欢迎包（回给本人）
+    j    {id,name}                                    有人加入（广播给其他人）
+    blk  {x,y,z,id}                                   方块改动（广播 + 记录）
+    ping {n} -> pong {n}
+    st/mb/hit/hurt/chat/...                           原样转发，带上 from
+    l    {id,name}                                    离开
+    host {id}                                         换房主
+    err  {code,msg}                                   badkey / hosted / rate
+    bye  {reason}                                     房间关闭
+用法：PORT=8080 python main.py
+"""
+import asyncio
+import json
+import os
+import re
+import time
+
+from aiohttp import web, WSMsgType
+
+配置 = {
+    "每房人数上限": 12,
+    "房间数上限": 200,
+    "单房方块改动上限": 40000,
+    "房主断线宽限毫秒": 20000,     # 房主掉线留 20 秒，可用密钥认回
+    "空房保留毫秒": 60000,         # 空房留 1 分钟
+    "单连接消息上限每分钟": 1800,
+    "单条消息字节上限": 64 * 1024,
+}
+
+房间码规则 = re.compile(r"^[A-Z0-9]{4,12}$")
+房间表 = {}          # 房间码 -> 房间
+START = time.time()
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+def 新房间(码):
+    return {
+        "code": 码,
+        "public": False,      # 房主勾了「对外公开展示」才会出现在 /rooms 列表
+        "members": [],        # 连接列表，顺序即加入顺序
+        "next_id": 1,
+        "host": None,
+        "host_key": "",
+        "edits": {},          # "x,y,z" -> id
+        "host_left": None,
+        "empty_timer": None,
+    }
+
+
+def 玩家列表(房间, 排除=None):
+    out = []
+    for c in 房间["members"]:
+        if c is 排除:
+            continue
+        # 还没握手的连接不露脸
+        if not c["hs"] and not c["name"]:
+            continue
+        out.append({"id": c["id"], "name": c["name"], "skin": c["skin"], "skinData": c["skinData"]})
+    return out
+
+
+async def 发送(c, obj):
+    if not c or c["closed"]:
+        return
+    try:
+        await c["ws"].send_str(json.dumps(obj, ensure_ascii=False))
+    except Exception:
+        pass
+
+
+async def 广播(房间, obj, 除了=None):
+    text = json.dumps(obj, ensure_ascii=False)
+    dead = []
+    for c in list(房间["members"]):
+        if c is 除了 or c["closed"]:
+            continue
+        try:
+            await c["ws"].send_str(text)
+        except Exception:
+            dead.append(c)
+    for c in dead:
+        if c in 房间["members"]:
+            房间["members"].remove(c)
+
+
+def 取房间(码):
+    r = 房间表.get(码)
+    if r is None:
+        if len(房间表) >= 配置["房间数上限"]:
+            return None
+        r = 新房间(码)
+        房间表[码] = r
+    return r
+
+
+def 分配id(房间):
+    已用 = {c["id"] for c in 房间["members"]}
+    for i in range(1, 配置["每房人数上限"] + 1):
+        if i not in 已用:
+            return i
+    return 0
+
+
+def 清理房间(房间):
+    if 房间.get("empty_timer"):
+        try:
+            房间["empty_timer"].cancel()
+        except Exception:
+            pass
+        房间["empty_timer"] = None
+    if 房间表.get(房间["code"]) is 房间:
+        房间表.pop(房间["code"], None)
+
+
+async def 关闭房间(房间, 原因):
+    for c in list(房间["members"]):
+        await 发送(c, {"t": "bye", "reason": 原因 or "房间已关闭"})
+        c["closed"] = True
+        try:
+            await c["ws"].close()
+        except Exception:
+            pass
+    房间["members"].clear()
+    清理房间(房间)
+
+
+async def 认房主(连接, 房间):
+    if 房间.get("host_left_timer"):
+        try:
+            房间["host_left_timer"].cancel()
+        except Exception:
+            pass
+        房间["host_left_timer"] = None
+    房间["host"] = 连接
+    连接["is_host"] = True
+    if 房间.get("empty_timer"):
+        try:
+            房间["empty_timer"].cancel()
+        except Exception:
+            pass
+        房间["empty_timer"] = None
+
+
+async def 握手(连接, 房间, m):
+    名 = str(m.get("name") or "").replace("<", "").replace(">", "").replace("&", "") \
+        .replace('"', "").replace("'", "").strip()[:10] or ("玩家" + str(连接["id"]))
+    连接["name"] = 名
+    连接["hs"] = True
+    连接["skin"] = m.get("skin", 0)
+    连接["skinData"] = m.get("skinData") or ""
+    密钥 = str(m.get("key") or "")[:64]
+    想当房主 = bool(m.get("host"))
+
+    if 想当房主:
+        if not 房间["host"] or 房间["host"]["closed"]:
+            if not 房间["host_key"]:
+                房间["host_key"] = 密钥
+            if 密钥 and 房间["host_key"] and 密钥 != 房间["host_key"]:
+                await 发送(连接, {"t": "err", "code": "badkey",
+                                   "msg": "这个房间已经有房主了，换个房间码或直接加入"})
+                return False
+            await 认房主(连接, 房间)
+        elif 密钥 and 房间["host_key"] and 密钥 == 房间["host_key"] and 房间["host"] is not 连接:
+            # 原房主断线重连拿回房间
+            旧 = 房间["host"]
+            await 发送(旧, {"t": "bye", "reason": "房主在别处重新连上了"})
+            旧["closed"] = True
+            try:
+                await 旧["ws"].close()
+            except Exception:
+                pass
+            if 旧 in 房间["members"]:
+                房间["members"].remove(旧)
+            await 认房主(连接, 房间)
+        else:
+            await 发送(连接, {"t": "err", "code": "hosted",
+                               "msg": "这个房间已经有房主了，换一个房间码，或直接加入"})
+            return False
+    elif not 房间["host"]:
+        # 第一个进来的人自动当房主
+        await 认房主(连接, 房间)
+
+    host_id = 房间["host"]["id"] if 房间["host"] else 0
+    host_name = 房间["host"]["name"] if (房间["host"] and 房间["host"] is not 连接) else ""
+    edits = [[int(k.split(",")[0]), int(k.split(",")[1]), int(k.split(",")[2]), v]
+             for k, v in 房间["edits"].items()]
+
+    await 发送(连接, {
+        "t": "w",
+        "id": 连接["id"],
+        "host": host_id,
+        "room": 房间["code"],
+        "players": 玩家列表(房间, 排除=连接),
+        "hostName": host_name,
+        "edits": edits,
+        "seed": m.get("seed") or "",
+    })
+    await 广播(房间, {"t": "j", "id": 连接["id"], "name": 连接["name"],
+                       "skin": 连接["skin"], "skinData": 连接["skinData"]}, 除了=连接)
+    print("[加入] %s #%d %s%s 在线 %d" % (
+        房间["code"], 连接["id"], 连接["name"],
+        "（房主）" if 房间["host"] is 连接 else "", len(房间["members"])))
+    return True
+
+
+async def 断开(连接):
+    if 连接.get("done"):
+        return
+    连接["done"] = True
+    房间 = 连接.get("room")
+    if not 房间:
+        return
+    连接["closed"] = True
+    if 连接 in 房间["members"]:
+        房间["members"].remove(连接)
+
+    if 房间["host"] is 连接:
+        房间["host"] = None
+        print("[房主离线] %s，等待 %ds 认回" % (房间["code"], 配置["房主断线宽限毫秒"] // 1000))
+
+        async def 宽限():
+            try:
+                await asyncio.sleep(配置["房主断线宽限毫秒"] / 1000.0)
+            except asyncio.CancelledError:
+                return
+            房间["host_left_timer"] = None
+            if 房间["host"]:
+                return
+            if not 房间["members"]:
+                清理房间(房间)
+                return
+            # 房主没回来，扶最早进来的人当房主
+            下一个 = 房间["members"][0]
+            await 认房主(下一个, 房间)
+            await 广播(房间, {"t": "host", "id": 下一个["id"]})
+            print("[换房主] %s 交给 #%d %s" % (房间["code"], 下一个["id"], 下一个["name"]))
+
+        房间["host_left_timer"] = asyncio.ensure_future(宽限())
+    else:
+        await 广播(房间, {"t": "l", "id": 连接["id"], "name": 连接["name"]})
+
+    print("[离开] %s #%d %s 在线 %d" % (房间["code"], 连接["id"], 连接["name"], len(房间["members"])))
+
+    if not 房间["members"]:
+        async def 回收():
+            try:
+                await asyncio.sleep(配置["空房保留毫秒"] / 1000.0)
+            except asyncio.CancelledError:
+                return
+            房间["empty_timer"] = None
+            if not 房间["members"]:
+                print("[回收] 房间 %s" % 房间["code"])
+                清理房间(房间)
+
+        if 房间.get("empty_timer"):
+            try:
+                房间["empty_timer"].cancel()
+            except Exception:
+                pass
+        房间["empty_timer"] = asyncio.ensure_future(回收())
+
+
+async def ws_handler(request):
+    # 房间码在 URL 里，和 Node 版一致
+    码 = (request.match_info.get("code") or "").upper()
+    if not 房间码规则.match(码):
+        return web.Response(status=400, text="房间码只能是 4~12 位字母或数字")
+
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=配置["单条消息字节上限"])
+    await ws.prepare(request)
+
+    房间 = 取房间(码)
+    if 房间 is None:
+        await ws.send_str(json.dumps({"t": "err", "code": "full", "msg": "房间数已达上限"}))
+        await ws.close()
+        return ws
+
+    连接 = {
+        "ws": ws, "id": 分配id(房间), "name": "", "hs": False, "closed": False,
+        "done": False, "is_host": False, "room": 房间, "skin": 0, "skinData": "",
+        "count": 0, "count_start": now_ms(), "warned": False,
+    }
+    if 连接["id"] == 0:
+        await ws.send_str(json.dumps({"t": "err", "code": "full", "msg": "房间人数已满"}))
+        await ws.close()
+        return ws
+    房间["members"].append(连接)
+
+    try:
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                if msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE, WSMsgType.CLOSED):
+                    break
+                continue
+            if len(msg.data) > 配置["单条消息字节上限"]:
+                continue
+            try:
+                data = json.loads(msg.data)
+            except Exception:
+                continue
+            if not isinstance(data, dict) or not isinstance(data.get("t"), str):
+                continue
+
+            房间["活动"] = now_ms()
+            # 限流
+            now = now_ms()
+            if now - 连接["count_start"] > 60000:
+                连接["count_start"] = now
+                连接["count"] = 0
+            连接["count"] += 1
+            if 连接["count"] > 配置["单连接消息上限每分钟"]:
+                if not 连接["warned"]:
+                    连接["warned"] = True
+                    await 发送(连接, {"t": "err", "code": "rate", "msg": "消息发太快了，先歇一下"})
+                continue
+
+            t = data["t"]
+            if t == "hi":
+                await 握手(连接, 房间, data)
+                continue
+            if t == "blk":
+                x, y, z = data.get("x"), data.get("y"), data.get("z")
+                if not all(isinstance(v, (int, float)) for v in (x, y, z)):
+                    continue
+                x, y, z = int(x), int(y), int(z)
+                键 = "%d,%d,%d" % (x, y, z)
+                if 键 not in 房间["edits"] and len(房间["edits"]) >= 配置["单房方块改动上限"]:
+                    continue
+                房间["edits"][键] = int(data.get("id") or 0)
+                await 广播(房间, {"t": "blk", "x": x, "y": y, "z": z,
+                                   "id": int(data.get("id") or 0), "from": 连接["id"]}, 除了=连接)
+                continue
+            if t == "ping":
+                await 发送(连接, {"t": "pong", "n": data.get("n")})
+                continue
+            if not 连接["hs"]:
+                continue
+            # st / mb / hit / hurt / chat …… 原样转发
+            out = dict(data)
+            out["from"] = 连接["id"]
+            out.setdefault("name", 连接["name"])
+            await 广播(房间, out, 除了=连接)
+    finally:
+        await 断开(连接)
+    return ws
+
+
+async def healthz(request):
+    return web.json_response({
+        "ok": True,
+        "rooms": len(房间表),
+        "players": sum(len(r["members"]) for r in 房间表.values()),
+        "uptime": int(time.time() - START),
+        "engine": "python-aiohttp",
+    })
+
+
+async def index(request):
+    return web.Response(
+        text="小小沙盒中继在线\n健康检查：/healthz\n连接：wss://本域名/room/房间码\n",
+        content_type="text/plain", headers={"Access-Control-Allow-Origin": "*"})
+
+
+def main():
+    app = web.Application()
+    app.router.add_get("/", index)
+    app.router.add_get("/healthz", healthz)
+    # 兼容 /room/CODE 和 /room/CODE/（Node 版两种都收）
+    app.router.add_get("/room/{code}", ws_handler)
+    app.router.add_get("/room/{code}/", ws_handler)
+    port = int(os.environ.get("PORT", "8080"))
+    # print 不能置 None：发布脚本靠启动日志里的 "Running on" 判定服务已就绪
+    web.run_app(app, host="0.0.0.0", port=port, print=lambda s: print(s, flush=True))
+
+
+if __name__ == "__main__":
+    main()
