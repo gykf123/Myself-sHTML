@@ -1173,7 +1173,7 @@
       if (!input.started) return;
       // 桌面端没锁鼠标时，这一下只用于锁定视角，不算挖/放
       if (!触摸设备 && document.pointerLockElement !== canvas) return;
-      if (e.button === 0) { input.mine = true; pulseCrosshair(); }
+      if (e.button === 0) { attack(true); input.mine = true; }
       else if (e.button === 2) { input.use = true; }
     });
     window.addEventListener('mouseup', function (e) {
@@ -1230,6 +1230,7 @@
   var mineKey = '';
   var mineTickT = 0;        // 距离上一次「敲击」的秒数，每 0.25 秒一次，和原版连击音一致
   var MINE_TICK = 0.25;
+  var attackCd = 0;         // 挥击冷却：按住摧毁键打生物时按节奏连击，不会一帧一刀
 
   function currentHit() {
     return raycast(camera.position, cameraDir(), 6.5);
@@ -1273,8 +1274,16 @@
 
   function doMine(dt) {
     if (挖掘提示冷却 > 0) 挖掘提示冷却 -= dt;
+    if (attackCd > 0) attackCd -= dt;
     // 松开立刻归零：原版松手进度条马上消失，下次按住从头开始
     if (!input.mine) { if (mineTimer || mineKey) mineReset(); return; }
+    // 原版：准星对着生物时优先打生物，不挖它身后的方块；按住则按冷却连击
+    var mobHit = attackTarget();
+    if (mobHit) {
+      if (mineTimer || mineKey) mineReset();
+      if (attackCd <= 0) { attack(true); attackCd = 0.3; }
+      return;
+    }
     var hit = currentHit();
     if (!hit) { if (mineTimer || mineKey) mineReset(); return; }
     var key = hit.x + ',' + hit.y + ',' + hit.z;
@@ -1746,7 +1755,8 @@
     }
   }
 
-  function attack(silent) {
+  // 只找目标、不产生伤害：挖掘循环用它判断「这一下该打怪还是挖方块」
+  function attackTarget() {
     var origin = camera.position.clone();
     var dir = cameraDir();
     var best = null, bestD = 1e9;
@@ -1761,9 +1771,16 @@
       if (dot < 0.66) continue;
       if (d < bestD) { bestD = d; best = m; }
     }
+    return best;
+  }
+
+  function attack(silent) {
+    var dir = cameraDir();
+    var best = attackTarget();
     pulseCrosshair();
     swing();
     if (!best) { if (!silent) sfx(220, 0.05, 'sawtooth', 0.05); return; }
+    attackCd = 0.3;   // 按下那一下和按住连击共用同一个节奏，不会一帧打两下
     if (best.remote) {
       // 客机：伤害结算交给房主，本地只放特效
       best.hurt = 0.28;
