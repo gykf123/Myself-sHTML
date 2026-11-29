@@ -24,6 +24,11 @@ import re
 import time
 
 from aiohttp import web, WSMsgType
+import aiohttp
+
+# supabase 鉴权：玩家 hi 包带 fe_token，向 supabase 验证身份，昵称以服务端为准，防冒名
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://yowwyasttkywyqgseuqz.supabase.co")
+SUPABASE_ANON = os.environ.get("SUPABASE_ANON", "sb_publishable_j4rpi2ejPTMGxo79uaaX3g_kQYrinS4")
 
 配置 = {
     "每房人数上限": 12,
@@ -120,7 +125,8 @@ def 玩家列表(房间, 排除=None):
         # 还没握手的连接不露脸
         if not c["hs"] and not c["name"]:
             continue
-        out.append({"id": c["id"], "name": c["name"], "skin": c["skin"], "skinData": c["skinData"]})
+        out.append({"id": c["id"], "name": c["name"], "skin": c["skin"], "skinData": c["skinData"],
+                    "uid": c.get("uid", ""), "verified": bool(c.get("verified"))})
     return out
 
 
@@ -208,11 +214,48 @@ async def 认房主(连接, 房间):
         房间["empty_timer"] = None
 
 
+async def 验身份(票):
+    """拿玩家的 supabase JWT 去官方验证。返回 {uid,email,name} 或 None（游客/票据无效）"""
+    if not 票:
+        return None
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(
+                SUPABASE_URL + "/auth/v1/user",
+                headers={"apikey": SUPABASE_ANON, "Authorization": "Bearer " + 票},
+                timeout=aiohttp.ClientTimeout(total=6),
+            ) as r:
+                if r.status != 200:
+                    return None
+                u = await r.json()
+                uid = u.get("id") or ""
+                if not uid:
+                    return None
+                昵 = ((u.get("user_metadata") or {}).get("name")
+                     or (u.get("email") or "").split("@")[0] or "")
+                return {
+                    "uid": uid,
+                    "email": u.get("email") or "",
+                    "name": str(昵)[:10],
+                }
+    except Exception:
+        return None
+
+
 async def 握手(连接, 房间, m):
     名 = str(m.get("name") or "").replace("<", "").replace(">", "").replace("&", "") \
         .replace('"', "").replace("'", "").strip()[:10] or ("玩家" + str(连接["id"]))
     连接["name"] = 名
     连接["hs"] = True
+    # supabase 鉴权：验证通过就改用账号昵称并记 uid，广播带 uid，冒名的自报昵称会被覆盖
+    连接["uid"] = ""
+    连接["verified"] = False
+    身份 = await 验身份(str(m.get("tok") or "")[:1600])
+    if 身份:
+        连接["uid"] = 身份["uid"]
+        连接["verified"] = True
+        if 身份["name"]:
+            连接["name"] = 身份["name"]
     连接["skin"] = m.get("skin", 0)
     连接["skinData"] = m.get("skinData") or ""
     密钥 = str(m.get("key") or "")[:64]
@@ -276,7 +319,8 @@ async def 握手(连接, 房间, m):
         "seed": 握手种子,
     })
     await 广播(房间, {"t": "j", "id": 连接["id"], "name": 连接["name"],
-                       "skin": 连接["skin"], "skinData": 连接["skinData"]}, 除了=连接)
+                       "skin": 连接["skin"], "skinData": 连接["skinData"],
+                       "uid": 连接.get("uid", ""), "verified": bool(连接.get("verified"))}, 除了=连接)
     print("[加入] %s #%d %s%s 在线 %d" % (
         房间["code"], 连接["id"], 连接["name"],
         "（房主）" if 房间["host"] is 连接 else "", len(房间["members"])))
@@ -420,7 +464,8 @@ async def ws_handler(request):
             # st / mb / hit / hurt / chat …… 原样转发
             out = dict(data)
             out["from"] = 连接["id"]
-            out.setdefault("name", 连接["name"])
+            out["uid"] = 连接.get("uid", "")          # 广播统一带账号 ID，客户端可识别冒名
+            out["name"] = 连接["name"]                # 昵称以服务端为准
             await 广播(房间, out, 除了=连接)
     finally:
         await 断开(连接)

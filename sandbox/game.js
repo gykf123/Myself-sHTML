@@ -3735,10 +3735,13 @@
     NET.ws.onopen = function () {
       NET.retry = 0;
       skinBurst = 4;
+      // supabase 鉴权：带上登录票据，由中继向 supabase 验证，昵称以服务端为准，防冒名
+      var 票 = '';
+      try { 票 = localStorage.getItem('fe_token') || ''; } catch (e) { }
       netSend({
         t: 'hi', name: name, host: asHost ? 1 : 0, key: NET.key || '',
         skin: skinId, skinMode: skin.mode, skinData: skinNetData(), seed: WORLD.seedText,
-        pub: NET.pub ? 1 : 0
+        pub: NET.pub ? 1 : 0, tok: 票
       });
       if (NET.connT) clearInterval(NET.connT);
       NET.connT = setInterval(function () {
@@ -4225,7 +4228,9 @@
     fly: function (on) { if (!!on !== P.fly) toggleFly(); return P.fly; },
     // 掉落物上限测试用：直接在地图上撒一个掉落物（x,y,z 是方块格坐标）
     dropLoot: function (id, n, x, y, z) { dropLoot(id, n || 1, x, y, z); return loots.length; },
-    eatState: function () { return { t: eatT, need: 触摸设备 ? EAT_TIME_TOUCH : EAT_TIME_FULL }; }
+    eatState: function () { return { t: eatT, need: 触摸设备 ? EAT_TIME_TOUCH : EAT_TIME_FULL }; },
+    // 测试钩子：刷新公共大厅
+    refreshHall: function () { 渲染公共大厅(); return 1; }
   };
 
   var startedReal = false;
@@ -4376,7 +4381,7 @@
     if (!netOverlayEl) return;
     netOverlayEl.classList.remove('hide');
     netSwitchMode(NET.uiMode || 'wan');
-    渲染管理员UI();
+    渲染公共大厅();
   }
 
   function netEnterWorld() {
@@ -4430,22 +4435,41 @@
     showTip(NET.pub ? '正在创建公开房间…' : '正在创建房间…');
   });
 
-  /* ---------- 管理员：公共房间大厅 ---------- */
-  var ADMIN_KEY = 'mcblocks_admin';
-  function isAdmin() {
-    try { return localStorage.getItem(ADMIN_KEY) === '1'; } catch (e) { return false; }
+  /* ---------- 管理员：公共房间大厅（supabase 账号白名单鉴权） ---------- */
+  /* 管理员不再用口令：解码 supabase JWT（fe_token），账号 ID/邮箱在白名单里才算管理员。
+     白名单要加人，把「管理员登录」弹窗里显示的账号 ID 发给维护者即可。 */
+  var ADMIN_SUBS = [];      // supabase user id 列表
+  var ADMIN_EMAILS = [];    // 邮箱列表（小写）
+  function 账号信息() {
+    try {
+      var t = localStorage.getItem('fe_token') || '';
+      var seg = t.split('.')[1];
+      if (!seg) return null;
+      seg = seg.replace(/-/g, '+').replace(/_/g, '/');
+      while (seg.length % 4) seg += '=';
+      var p = JSON.parse(decodeURIComponent(escape(atob(seg))));
+      return { sub: p.sub || '', email: (p.email || '').toLowerCase() };
+    } catch (e) { return null; }
   }
-  function 渲染管理员UI() {
-    var on = isAdmin();
-    ['netPubRow', 'netPubHr', 'netPubRooms'].forEach(function (id) {
+  function isAdmin() {
+    var me = 账号信息();
+    if (!me) return false;
+    try { localStorage.removeItem(ADMIN_KEY); } catch (e) { }   // 清掉旧口令残留
+    return ADMIN_SUBS.indexOf(me.sub) >= 0 || ADMIN_EMAILS.indexOf(me.email) >= 0;
+  }
+  /* 公共大厅对所有人开放：勾选展示 + 房间列表都不再限管理员 */
+  function 渲染公共大厅() {
+    var row = document.getElementById('netPubRow');
+    if (row) row.style.display = 'flex';
+    ['netPubHr', 'netPubRooms'].forEach(function (id) {
       var el = document.getElementById(id);
-      if (el) el.classList[on ? 'remove' : 'add']('hide');
+      if (el) el.classList.remove('hide');
     });
-    if (on) 拉公共房间();
+    拉公共房间();
   }
   function 拉公共房间() {
     var box = document.getElementById('netPubRooms');
-    if (!box || !isAdmin()) return;
+    if (!box) return;
     // 公共房间列表固定从官方中继（回退链第一个，WorkBuddy 发布端）拉取，
     // 跟输入框里选的中继无关——CF Worker 版没有 /rooms 接口
     var 官方 = RELAY_CHAIN[0];
@@ -4478,22 +4502,12 @@
       });
     }).catch(function () { box.innerHTML = '<div class="np dim">获取失败，稍后再试</div>'; });
   }
+  /* 账号信息入口：点「我的账号」可看自己的 supabase ID（联机鉴权用） */
   var netAdminLink = document.getElementById('netAdmin');
   if (netAdminLink) netAdminLink.addEventListener('click', function () {
-    if (isAdmin()) {
-      try { localStorage.removeItem(ADMIN_KEY); } catch (e) { }
-      showTip('已退出管理员');
-      渲染管理员UI();
-      return;
-    }
-    var 码 = prompt('管理员口令：');
-    if (码 === 'fesui666') {
-      try { localStorage.setItem(ADMIN_KEY, '1'); } catch (e) { }
-      showTip('管理员已登录');
-      渲染管理员UI();
-    } else if (码 !== null) {
-      showTip('口令不对');
-    }
+    var me = 账号信息();
+    if (me) prompt('你的账号 ID（联机鉴权标识）：', me.sub || me.email);
+    else showTip('未登录：当前以游客身份联机');
   });
   var netPubRefresh = document.getElementById('netPubRefresh');
   if (netPubRefresh) netPubRefresh.addEventListener('click', 拉公共房间);
