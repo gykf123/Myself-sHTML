@@ -92,7 +92,9 @@
   // skinId 继续保留，等于 skin.i，旧存档/联机包/调试接口都还在用
   var skin = { mode: 'color', i: 0, data: '' };
   var skinId = 0;
-  var SKIN_NET_MAX = 20000;   // 联机时皮肤数据最多 20KB，再大就只发颜色
+  // 联机时皮肤数据上限：128×128 高清皮肤 dataURL 常在 15~30KB，20KB 会误伤。
+  // 中继的单条消息上限是 64KB，留足余量取 56KB（含 hi/位置包里的其它字段）。
+  var SKIN_NET_MAX = 56 * 1024;
   var skinBurst = 0;          // 连上/换皮/有人加入后，接下来几个位置包带上皮肤数据
 
   var HOTBAR = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -3275,7 +3277,9 @@
   var skinMats = null;   // 当前本地皮肤的材质缓存
 
   function skinSizeOk(w, h) {
-    return (w === 64 && h === 64) || (w === 64 && h === 32) || (w === 32 && h === 32);
+    // 128×128 是 Bedrock 的高清皮肤：和 64×64 同一套 UV，只是每个像素放大 2 倍
+    return (w === 64 && h === 64) || (w === 64 && h === 32) || (w === 32 && h === 32)
+      || (w === 128 && h === 128);
   }
 
   // 从整张皮肤里抠出一个面，单独做一张 canvas + 贴图（像素风不糊）
@@ -3312,8 +3316,8 @@
   }
 
   function buildSkinMats(img, w, h) {
-    // 32×32 当半分辨率，UV 乘 0.5；64×32 只有上半张，左手左脚镜像右手右脚
-    var scale = (w === 32) ? 0.5 : 1;
+    // 32×32 半分辨率 UV×0.5；128×128 高清皮肤 UV×2；64×32 老皮肤左手左脚镜像右手右脚
+    var scale = (w === 32) ? 0.5 : (w === 128 && h === 128) ? 2 : 1;
     var mirror = (h === 32);
     return {
       head: skinPartMats(img, SKIN_UV.head, scale, false),
@@ -3407,7 +3411,7 @@
     var img = new Image();
     img.onload = function () {
       if (!skinSizeOk(img.width, img.height)) {
-        showTip('皮肤尺寸需要是 64×64、64×32 或 32×32');
+        showTip('皮肤尺寸需要是 64×64、64×32、32×32 或 128×128');
         return;
       }
       // 重新编码一次：去掉文件里的多余信息，存档和联机包都会小很多
@@ -4714,6 +4718,12 @@
       return { mode: skin.mode, i: skin.i, id: skinId, data: skin.data };
     },
     applySkin: function (d) { return applySkinTexture(d); },
+    // 调试用：皮肤规格。检查尺寸是否接受，以及 UV 缩放倍率
+    skinSpec: function (w, h) {
+      if (!skinSizeOk(w, h)) return { ok: false };
+      var scale = (w === 32) ? 0.5 : (w === 128 && h === 128) ? 2 : 1;
+      return { ok: true, scale: scale, netMax: SKIN_NET_MAX };
+    },
     eat: eatSelected,
     chat: function (t) { if (chatInput) chatInput.value = t || ''; sendChat(); },
     chatLog: function () { return chatLogEl ? chatLogEl.textContent : ''; },
