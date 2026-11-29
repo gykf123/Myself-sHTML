@@ -3331,6 +3331,21 @@
   // BoxGeometry 材质顺序：+X -X +Y -Y +Z -Z；模型脸朝 -Z，所以按这个顺序取面
   var SKIN_FACE_ORDER = ['right', 'left', 'up', 'down', 'back', 'front'];
 
+  // 64×64 皮肤的第二层（帽子/外套/袖套/裤套）。起点经 skinview3d model.ts 核对：
+  // hat = 头 + (32,0)，外套 (16,32)，右袖 (40,32)，左袖 (48,48)，右裤 (0,32)，左裤 (0,48)。
+  // 老皮肤（64×32 / 32×32）没有第二层。
+  function overlayUV(x, y) {
+    return { up: [x + 4, y, 4, 4], down: [x + 8, y, 4, 4], right: [x, y + 4, 4, 12], front: [x + 4, y + 4, 4, 12], left: [x + 8, y + 4, 4, 12], back: [x + 12, y + 4, 4, 12] };
+  }
+  var SKIN_UV_OVER = {
+    hat: { up: [36, 0, 8, 8], down: [44, 0, 8, 8], right: [32, 8, 8, 8], front: [40, 8, 8, 8], left: [48, 8, 8, 8], back: [56, 8, 8, 8] },
+    jacket: { up: [20, 32, 8, 4], down: [28, 32, 8, 4], right: [16, 36, 4, 12], front: [20, 36, 8, 12], left: [28, 36, 4, 12], back: [32, 36, 8, 12] },
+    armR: overlayUV(40, 32),
+    armL: overlayUV(48, 48),
+    legR: overlayUV(0, 32),
+    legL: overlayUV(0, 48)
+  };
+
   var skinMats = null;   // 当前本地皮肤的材质缓存
   var skinImg = null;    // 当前皮肤图片对象：切换 Steve/Alex 时按同一张图重建材质
 
@@ -3380,7 +3395,7 @@
     var alex = model === 'alex';
     var armRU = alex ? SKIN_UV_ALEX.armR : SKIN_UV.armR;
     var armLU = alex ? SKIN_UV_ALEX.armL : SKIN_UV.armL;
-    return {
+    var r = {
       head: skinPartMats(img, SKIN_UV.head, scale, false),
       body: skinPartMats(img, SKIN_UV.body, scale, false),
       armR: skinPartMats(img, armRU, scale, false),
@@ -3388,6 +3403,16 @@
       legR: skinPartMats(img, SKIN_UV.legR, scale, false),
       legL: mirror ? skinPartMats(img, SKIN_UV.legR, scale, true) : skinPartMats(img, SKIN_UV.legL, scale, false)
     };
+    // 第二层：只有 64×64 / 128×128 才有。透明区域靠 alphaTest 丢掉，不挡底色
+    if (h === 64) {
+      r.hat = skinPartMats(img, SKIN_UV_OVER.hat, scale, false);
+      r.jacket = skinPartMats(img, SKIN_UV_OVER.jacket, scale, false);
+      r.armRover = skinPartMats(img, SKIN_UV_OVER.armR, scale, false);
+      r.armLover = skinPartMats(img, SKIN_UV_OVER.armL, scale, false);
+      r.legRover = skinPartMats(img, SKIN_UV_OVER.legR, scale, false);
+      r.legLover = skinPartMats(img, SKIN_UV_OVER.legL, scale, false);
+    }
+    return r;
   }
 
   function disposeSkinMats(mats) {
@@ -3416,7 +3441,10 @@
     return {
       head: a.headMesh, body: a.bodyMesh,
       armL: a.armL.userData.mesh, armR: a.armR.userData.mesh,
-      legL: a.legL.userData.mesh, legR: a.legR.userData.mesh
+      legL: a.legL.userData.mesh, legR: a.legR.userData.mesh,
+      hat: a.hat, jacket: a.jacket,
+      armLover: a.armL.userData.overMesh, armRover: a.armR.userData.overMesh,
+      legLover: a.legL.userData.overMesh, legRover: a.legR.userData.overMesh
     };
   }
 
@@ -3429,11 +3457,20 @@
     p.armR.material = mats.armR;
     p.legL.material = mats.legL;
     p.legR.material = mats.legR;
+    // 第二层：画了帽子/外套才显示（老皮肤没有这些 key，保持隐藏）
+    var overs = [['hat', p.hat], ['jacket', p.jacket], ['armRover', p.armRover],
+                 ['armLover', p.armLover], ['legRover', p.legRover], ['legLover', p.legLover]];
+    for (var i = 0; i < overs.length; i++) {
+      var k = overs[i][0], m = overs[i][1];
+      if (!m) continue;
+      if (mats[k]) { m.material = mats[k]; m.visible = true; }
+      else m.visible = false;
+    }
     // 画了贴图就不需要额外贴两个小黑眼睛了
     if (a.eyes) { a.eyes[0].visible = false; a.eyes[1].visible = false; }
   }
 
-  // 退回颜色皮肤：材质换回原来的纯色
+  // 退回颜色皮肤：材质换回原来的纯色，第二层全部藏掉
   function resetAvatarMats(a) {
     if (!a) return;
     var p = avatarParts(a);
@@ -3443,6 +3480,8 @@
     p.armR.material = a.cloth;
     p.legL.material = a.pants;
     p.legR.material = a.pants;
+    var overs = [p.hat, p.jacket, p.armLover, p.armRover, p.legLover, p.legRover];
+    for (var i = 0; i < overs.length; i++) if (overs[i]) overs[i].visible = false;
     if (a.eyes) { a.eyes[0].visible = true; a.eyes[1].visible = true; }
   }
 
@@ -4013,6 +4052,11 @@
     var head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mSkin);
     head.position.y = 1.75;   // 头顶 2.0，下巴 1.5
     g.add(head);
+    // 帽层：比头大一圈，贴 hat UV，画了才显示
+    var hat = new THREE.Mesh(new THREE.BoxGeometry(0.5625, 0.5625, 0.5625), mSkin);
+    hat.position.y = 1.75;
+    hat.visible = false;
+    g.add(hat);
     // 眼睛朝 -Z（与相机 yaw=0 的朝向一致）
     var eye = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.02),
       new THREE.MeshBasicMaterial({ color: 0x1a2230 }));
@@ -4022,6 +4066,11 @@
     var body = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BD), mCloth);
     body.position.y = 1.125;   // 身体占 0.75~1.5
     g.add(body);
+    // 外套层：同样比身体大一圈
+    var jacket = new THREE.Mesh(new THREE.BoxGeometry(BW + 0.0625, BH + 0.0625, BD + 0.0625), mCloth);
+    jacket.position.y = 1.125;
+    jacket.visible = false;
+    g.add(jacket);
 
     function limb(w, h, d, mat, x, y) {
       var p = new THREE.Group();
@@ -4031,6 +4080,12 @@
       p.add(mm);
       // 换皮肤贴图时要能拿到里面的 Mesh
       p.userData.mesh = mm;
+      // 袖套/裤套层：比四肢大一圈，默认隐藏，套上皮肤才显示
+      var ov = new THREE.Mesh(new THREE.BoxGeometry(w + 0.0625, h + 0.0625, d + 0.0625), mat);
+      ov.position.y = -h / 2;
+      ov.visible = false;
+      p.add(ov);
+      p.userData.overMesh = ov;
       g.add(p);
       return p;
     }
@@ -4041,6 +4096,8 @@
     if (模型 === 'alex') {
       armL.userData.mesh.position.x = 0.03125;
       armR.userData.mesh.position.x = -0.03125;
+      armL.userData.overMesh.position.x = 0.03125;
+      armR.userData.overMesh.position.x = -0.03125;
     }
     var legL = limb(LW, BH, LW, mPants, -0.125, 0.75);
     var legR = limb(LW, BH, LW, mPants, 0.125, 0.75);
@@ -4053,7 +4110,8 @@
 
     return {
       id: id, name: name, g: g, tag: tag, cloth: mCloth, skin: skin, model: 模型,
-      headMesh: head, bodyMesh: body, headMat: mSkin, pants: mPants, eyes: [eye, eye2],
+      headMesh: head, bodyMesh: body, hat: hat, jacket: jacket,
+      headMat: mSkin, pants: mPants, eyes: [eye, eye2],
       skinData: '', skinMats: null,
       armL: armL, armR: armR, legL: legL, legR: legR,
       pos: new THREE.Vector3(), tgt: new THREE.Vector3(),
@@ -4074,6 +4132,13 @@
       mm.geometry.dispose();
       mm.geometry = new THREE.BoxGeometry(AW, 0.75, 0.25);
       mm.position.x = it[1];
+      // 袖套层跟着一起重建，不然细手臂外面还套着宽袖子
+      var ov = it[0].userData.overMesh;
+      if (ov) {
+        ov.geometry.dispose();
+        ov.geometry = new THREE.BoxGeometry(AW + 0.0625, 0.8125, 0.3125);
+        ov.position.x = it[1];
+      }
     });
     // 皮肤贴图按模型抠 UV：有图片就重新套一遍
     if (a.skinData) applyPeerSkin(a, a.skinData);
@@ -4925,6 +4990,17 @@
     aimOrigin: function () {
       var o = aimOrigin();
       return [o.x, o.y, o.z];
+    },
+    // 调试/自动化：读当前皮肤某部件某面的中心像素 [r,g,b]。
+    // part: head/body/armR/armL/legR/legL；face: 0..5 对应 +X -X +Y -Y +Z -Z
+    skinFace: function (part, face) {
+      if (!skinMats || !skinMats[part]) return null;
+      var m = skinMats[part][face];
+      if (!m || !m.map || !m.map.image) return null;
+      var cv = m.map.image;
+      var g = cv.getContext('2d');
+      var d = g.getImageData(Math.floor(cv.width / 2), Math.floor(cv.height / 2), 1, 1).data;
+      return [d[0], d[1], d[2]];
     },
     cameraInfo: function () {
       return {
