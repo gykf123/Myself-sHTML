@@ -1332,6 +1332,19 @@
       window.addEventListener('blur', function () { if (el.classList.contains('on')) up(); });
     }
 
+    // 一次性按钮：触屏点一下就切换，不抢拖动视角的手势
+    function tapBtn(id, fn) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      function fire(e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        fn();
+      }
+      el.addEventListener('touchstart', fire, { passive: false });
+      el.addEventListener('mousedown', fire);
+    }
+    tapBtn('btnView', function () { toggleThirdPerson(); });
+
     holdBtn('btnJump', function () {
       // 飞了之后跳跃键就是「上升」，不再重复触发双击判定
       input.jump = true;
@@ -3839,7 +3852,10 @@
   function toggleThirdPerson(force) {
     thirdPerson = (force === undefined) ? !thirdPerson : !!force;
     if (thirdPerson) refreshLocalAvatar();
-    showTip(thirdPerson ? '第三人称视角 · 再按 V 切回第一人称' : '第一人称视角 · 按 V 切第三人称');
+    // 触屏「视角」键和键盘 V 共用这一处状态，高亮永远一致
+    var vb = document.getElementById('btnView');
+    if (vb) vb.classList.toggle('on', thirdPerson);
+    showTip(thirdPerson ? '第三人称视角 · 再按 V 或点视角键切回' : '第一人称视角 · 按 V 或点视角键切换');
     saveDirty = true;
     return thirdPerson;
   }
