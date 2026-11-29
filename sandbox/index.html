@@ -292,6 +292,12 @@
   .recipe button{flex:none;padding:8px 12px;border:none;border-radius:8px;font-size:12px;font-weight:700;
     color:#08210c;background:linear-gradient(180deg,#9ee87a,#5cb43c);font-family:inherit}
   .recipe button:disabled{background:rgba(255,255,255,.1);color:#7f93a6;cursor:default}
+  /* 背包内的「物品 / 合成」分页，合成不再单独占一个按钮 */
+  .bag-tabs{display:flex;gap:6px;margin:2px 0 8px}
+  .bag-tab{flex:1;padding:7px 0;border:1px solid rgba(255,255,255,.14);border-radius:8px;
+    background:rgba(255,255,255,.06);color:#a9bdd0;font-size:12px;font-weight:700;font-family:inherit}
+  .bag-tab.on{background:rgba(142,224,106,.18);border-color:rgba(142,224,106,.5);color:#c8f0a8}
+  .recipe-list{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow-y:auto;padding-right:2px}
   .skin-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:92vw;width:min(430px,92vw)}
   .skin-card{padding:12px 8px;border-radius:10px;border:2px solid rgba(255,255,255,.12);
     background:rgba(255,255,255,.05);font-size:12px;color:#dbe8f5}
@@ -542,10 +548,20 @@
 <div class="overlay hide" id="bag">
   <div class="bag-panel">
     <div class="bag-title">背包<span>点一下拿起 · 再点放下 / 交换 · 也可以直接拖</span></div>
-    <div class="bag-sub">存储格（27 格）</div>
-    <div class="bag-grid" id="bagGrid"></div>
-    <div class="bag-sub">快捷栏（点一下拿起 / 放下）</div>
-    <div class="bag-hot" id="bagHot"></div>
+    <div class="bag-tabs">
+      <button class="bag-tab on" data-bagtab="items">物 品</button>
+      <button class="bag-tab" data-bagtab="craft">合 成</button>
+    </div>
+    <div id="bagItems">
+      <div class="bag-sub">存储格（27 格）</div>
+      <div class="bag-grid" id="bagGrid"></div>
+      <div class="bag-sub">快捷栏（点一下拿起 / 放下）</div>
+      <div class="bag-hot" id="bagHot"></div>
+    </div>
+    <div id="bagCraft" class="hide">
+      <div class="bag-sub">合成 · 点一下就合成，材料从背包扣</div>
+      <div class="recipe-list" id="bagRecipeList"></div>
+    </div>
     <button class="bag-close" id="bagClose">关 闭</button>
   </div>
 </div>
@@ -722,7 +738,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261129m"></script>
+<script src="game.js?v=20261129n"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

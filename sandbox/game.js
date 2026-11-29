@@ -36,7 +36,7 @@
     12: { name: '金矿石', top: 13, side: 13, bottom: 13, color: '#e4c14b', hard: 7.5, tool: 'pick', needTier: 3, drop: 26, deep: 1 },
     13: { name: '钻石矿', top: 14, side: 14, bottom: 14, color: '#63d9d0', hard: 7.5, tool: 'pick', needTier: 3, drop: 23, deep: 2 },
     14: { name: '基岩',   top: 15, side: 15, bottom: 15, color: '#2c2c2c', hard: Infinity, unbreakable: true },
-    15: { name: '工作台', top: 8, side: 8, bottom: 8, color: '#b78448', hard: 2.0,  tool: 'axe' },
+    15: { name: '工作台', top: 21, side: 20, bottom: 20, color: '#b78448', hard: 2.0,  tool: 'axe' },
     // 床：两格长。16 是床脚、19 是床头，任意一格挖掉都整张床掉落 27 号物品
     16: { name: '床', top: 16, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true },
     19: { name: '床头', top: 19, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true, bedHead: true }
@@ -283,9 +283,34 @@
       if (y <= 9 && x >= 2 && x <= 13) return mul('#f4f1e6', 0.9 + n * 0.14);
       return mul('#e6e0d0', 0.9 + n * 0.12);
     });
+    // 20 工作台侧面：木板底 + 正面工具箱面板，中间一把锤子一把镐子交叉
+    tilePixels(20, function (x, y) {
+      var n = hashf(x, y, 251);
+      var seam = (y % 5 === 0) ? 0.72 : 1;
+      var base = mul('#b98d4f', (0.84 + n * 0.28) * seam);
+      if (x >= 2 && x <= 13 && y >= 3 && y <= 12) {
+        if (x === 2 || x === 13 || y === 3 || y === 12) return mul('#6b4a2a', 0.8 + n * 0.25);
+        var pick = Math.abs(y - (0.57 * x + 1.7)) <= 1;   // 镐：左下到右上
+        var ham = Math.abs(y - (13.4 - 0.86 * x)) <= 1;  // 锤：左上到右下
+        if (pick || ham) return mul('#4a4a4a', 0.8 + n * 0.3);
+        return mul('#a97f45', 0.86 + n * 0.24);
+      }
+      return base;
+    });
+    // 21 工作台顶面：木底 + 交叉的锤镐图案，和侧面同一套工具语言
+    tilePixels(21, function (x, y) {
+      var n = hashf(x, y, 263);
+      var base = mul('#c49a5a', 0.86 + n * 0.26);
+      var pick = Math.abs(y - (0.57 * x + 1.7)) <= 1;
+      var ham = Math.abs(y - (13.4 - 0.86 * x)) <= 1;
+      if (pick || ham) return mul('#5a5a5a', 0.78 + n * 0.3);
+      if ((x >= 3 && x <= 6 && y >= 3 && y <= 6) || (x >= 9 && x <= 12 && y >= 9 && y <= 12))
+        return mul('#6e6e6e', 0.8 + n * 0.28);
+      return base;
+    });
   }
   paintAtlas();
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].forEach(function (t) { edgeDarken(t, 0.9); });
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].forEach(function (t) { edgeDarken(t, 0.9); });
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.magFilter = THREE.NearestFilter;
@@ -1566,6 +1591,15 @@
     if (placeCooldown > 0) return false;
     // 先看准星是不是指着床：是就睡觉，不看手上拿的是什么
     if (sleepInBed()) return true;
+    // 对着工作台按使用键：打开工作台合成界面（和原版右键工作台一致）
+    var wbHit = currentHit();
+    if (wbHit && wbHit.id === 15) {
+      renderCraft(); 显示面板('craft');
+      placeCooldown = PLACE_COOLDOWN;
+      showTip('工作台：点一下就合成，材料从背包扣');
+      sfx(520, 0.06, 'triangle', 0.06);
+      return true;
+    }
     var slot = inv[hotbarIndex];
     if (!slot || slot.n <= 0) { showTip('快捷栏这一格是空的'); return false; }
     // 食物不在这里吃：按住放置键由 updateEating 走 1.6 秒进食
@@ -2764,8 +2798,6 @@
     sfx(620, 0.08, 'triangle', 0.08);
   }
   function renderCraft() {
-    var box = document.getElementById('recipeList');
-    if (!box) return;
     var h = '';
     for (var i = 0; i < RECIPES.length; i++) {
       var r = RECIPES[i], ok = recipeReady(r);
@@ -2778,7 +2810,11 @@
         '<div class="rinfo"><b>' + itemName(r.out[0]) + '</b><small>' + r.desc + '</small><div class="rmats">' + need + '</div></div>' +
         '<button data-r="' + i + '"' + (ok ? '' : ' disabled') + '>' + (ok ? '合成' : '缺材料') + '</button></div>';
     }
-    box.innerHTML = h;
+    // 工作台界面和背包「合成」页共用同一张配方表，两边一起刷新
+    ['recipeList', 'bagRecipeList'].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (box) box.innerHTML = h;
+    });
   }
 
   var statsEl = document.getElementById('stats');
@@ -3030,12 +3066,34 @@
     e.stopPropagation(); renderCraft(); 显示面板('craft');
   });
   document.getElementById('craftClose').addEventListener('click', 关闭面板);
-  var recipeListEl = document.getElementById('recipeList');
-  recipeListEl.addEventListener('click', function (e) {
-    var b = e.target;
-    while (b && b !== recipeListEl && b.getAttribute('data-r') === null) b = b.parentNode;
-    if (b && b.getAttribute && b.getAttribute('data-r') !== null) craftRecipe(+b.getAttribute('data-r'));
-  });
+  // 配方列表点击委托：工作台界面和背包合成页是两张同构的表
+  function bindRecipeList(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      var b = e.target;
+      while (b && b !== el && b.getAttribute('data-r') === null) b = b.parentNode;
+      if (b && b.getAttribute && b.getAttribute('data-r') !== null) craftRecipe(+b.getAttribute('data-r'));
+    });
+  }
+  bindRecipeList('recipeList');
+  bindRecipeList('bagRecipeList');
+
+  // 背包「物品 / 合成」分页
+  var bagTabs = document.querySelectorAll('.bag-tab');
+  for (var ti = 0; ti < bagTabs.length; ti++) {
+    (function (tab) {
+      tab.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var which = tab.getAttribute('data-bagtab');
+        for (var tj = 0; tj < bagTabs.length; tj++) bagTabs[tj].classList.toggle('on', bagTabs[tj] === tab);
+        var items = document.getElementById('bagItems'), craft = document.getElementById('bagCraft');
+        if (items) items.classList.toggle('hide', which !== 'items');
+        if (craft) craft.classList.toggle('hide', which !== 'craft');
+        if (which === 'craft') renderCraft();
+      });
+    })(bagTabs[ti]);
+  }
 
   /* ===================== 12.7 MC 经典皮肤贴图 ===================== */
   // 官方 1.8 皮肤（64×64）UV，格式 [x, y, w, h]，顺序：上/下/右/前/左/后
@@ -4373,6 +4431,10 @@
         if (P[i] < minY) minY = P[i];
       }
       return { verts: P.length / 3, minY: minY, maxY: Math.round(maxY * 1000) / 1000 };
+    },
+    blockTex: function (id) {
+      var d = BLOCKS[id];
+      return d ? { top: d.top, side: d.side, bottom: d.bottom } : null;
     },
     state: function () {
       var ec = 0;
