@@ -3835,7 +3835,7 @@
     if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
     var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
     sp.scale.set(1.7, 0.48, 1);
-    sp.position.y = 2.12;
+    sp.position.y = 2.32;   // MC 方块人总高 2 格，名牌浮在头顶上方
     return sp;
   }
 
@@ -3846,17 +3846,22 @@
     var mSkin = new THREE.MeshLambertMaterial({ color: 0xdcae86 });
     var mPants = new THREE.MeshLambertMaterial({ color: 0x37455c });
 
-    var head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), mSkin);
-    head.position.y = 1.52;
+    // MC 原版方块人比例（1 格 = 1 单位）：头 8×8×8 像素 = 0.5，身体 8×12×4 = 0.5×0.75×0.25，
+    // 手臂/腿 4×12×4 = 0.25×0.75×0.25，总高 2 格。之前四肢被压到 0.14/0.17 宽，
+    // 皮肤 4×12 的 UV 贴上去被横向挤扁，看着才那么奇怪。这里全部按原版比例重建。
+    var BW = 0.5, BH = 0.75, BD = 0.25, LW = 0.25;   // 身体宽/高/深、四肢宽
+    var head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mSkin);
+    head.position.y = 1.75;   // 头顶 2.0，下巴 1.5
     g.add(head);
     // 眼睛朝 -Z（与相机 yaw=0 的朝向一致）
-    var eye = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.02),
+    var eye = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.02),
       new THREE.MeshBasicMaterial({ color: 0x1a2230 }));
-    eye.position.set(-0.1, 1.55, -0.235); g.add(eye);
-    var eye2 = eye.clone(); eye2.position.x = 0.1; g.add(eye2);
+    eye.position.set(-0.11, 1.79, -0.255); g.add(eye);
+    var eye2 = eye.clone(); eye2.position.x = 0.11; g.add(eye2);
 
-    var body = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.6, 0.24), mCloth);
-    body.position.y = 0.97; g.add(body);
+    var body = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BD), mCloth);
+    body.position.y = 1.125;   // 身体占 0.75~1.5
+    g.add(body);
 
     function limb(w, h, d, mat, x, y) {
       var p = new THREE.Group();
@@ -3869,10 +3874,11 @@
       g.add(p);
       return p;
     }
-    var armL = limb(0.14, 0.56, 0.16, mCloth, -0.29, 1.24);
-    var armR = limb(0.14, 0.56, 0.16, mCloth, 0.29, 1.24);
-    var legL = limb(0.17, 0.6, 0.2, mPants, -0.12, 0.66);
-    var legR = limb(0.17, 0.6, 0.2, mPants, 0.12, 0.66);
+    // 肩在 1.5，手腕垂到 0.75；腿从 0.75 站到地面
+    var armL = limb(LW, BH, LW, mCloth, -0.375, 1.5);
+    var armR = limb(LW, BH, LW, mCloth, 0.375, 1.5);
+    var legL = limb(LW, BH, LW, mPants, -0.125, 0.75);
+    var legR = limb(LW, BH, LW, mPants, 0.125, 0.75);
 
     var tag = makeNameTag(name);
     g.add(tag);
@@ -4597,6 +4603,19 @@
       updateHeld();
       return heldMesh.visible ? { type: 'cube', id: heldId, place: ITEMS[heldId] ? (ITEMS[heldId].place || 0) : heldId }
         : heldFlat.visible ? { type: 'flat', id: heldId } : { type: 'none', id: heldId };
+    },
+    // 调试用：方块人几何规格。MC 原版头 0.5、身体 0.5×0.75×0.25、四肢 0.25×0.75×0.25
+    avatarModel: function () {
+      var a = makeAvatar(99999, '模型测量', 0);
+      var box = function (m) { var p = m.geometry.parameters; return [p.width, p.height, p.depth]; };
+      var r = {
+        head: box(a.headMesh), body: box(a.bodyMesh),
+        arm: box(a.armL.userData.mesh), leg: box(a.legL.userData.mesh),
+        headY: a.headMesh.position.y, bodyY: a.bodyMesh.position.y,
+        tagY: a.tag.position.y, totalH: 2
+      };
+      scene.remove(a.g); a.g.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+      return r;
     },
     state: function () {
       var ec = 0;
