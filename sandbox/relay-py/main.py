@@ -376,6 +376,7 @@ async def 握手(连接, 房间, m):
         "id": 连接["id"],
         "host": host_id,
         "room": 房间["code"],
+        "perm": bool(房间.get("permanent")),
         "players": 玩家列表(房间, 排除=连接),
         "hostName": host_name,
         "edits": edits,

@@ -3282,6 +3282,8 @@
   }
 
   function saveGame() {
+    // 官方共享世界只写服务器，别把公共世界的方块倒进玩家自己的存档槽
+    if (NET.permanent) { saveDirty = false; return; }
     try {
       var ed = [];
       edits.forEach(function (m, k) {
@@ -3429,6 +3431,23 @@
     showTip('已同步房主世界种子：' + WORLD.seedText);
   }
 
+  // 官方共享世界：服务器存档是唯一真相。房主也不能把自己本地的档带进来，
+  // 所以先清掉本地改动，再按服务器的种子重建区块；之后欢迎包里的 edits 才是最终状态。
+  function 载入公共世界(seed) {
+    edits.clear();
+    NET.netEdits.clear();
+    var t = String(seed || '').trim().slice(0, 32) || 'FESUI';
+    世界种子(t);
+    chunks.forEach(function (c) { disposeChunk(c); });
+    chunks.clear();
+    for (var i = 0; i < 50; i++) streamChunks(P.pos.x, P.pos.z);
+    var badge = document.getElementById('seedBadge');
+    if (badge) badge.textContent = '种子：' + WORLD.seedText + '（官方共享世界）';
+    var inp = document.getElementById('seedInput');
+    if (inp) inp.value = WORLD.seedText;
+    showTip('已进入官方共享世界：种子和方块以服务器存档为准');
+  }
+
   function exportSave() {
     saveGame();
     var raw = '';
@@ -3468,6 +3487,7 @@
     ws: null, on: false, host: false, myId: 0, myName: '', addr: '', port: 8765,
     peers: {}, stT: 0, mbT: 0, mobSeq: 0, mobNet: new Map(), netEdits: new Map(),
     retry: 0, connT: 0, scanning: null,
+    permanent: false,   // SHARE1：种子和方块都以服务器存档为准，跟谁当房主无关
     /* 公网中继相关 */
     mode: 'lan',        // lan = 局域网/自托管，wan = 公网中继
     key: '',            // 房主密钥，只有房主有；用来断线后把房间认回来
@@ -3728,7 +3748,11 @@
         NET.host = (m.host === m.id);
         NET.on = true;
         if (m.room) NET.room = m.room;
-        if (!NET.host && m.seed) applyRemoteSeed(m.seed);
+        NET.permanent = !!m.perm;
+        if (NET.permanent) {
+          // SHARE1 的档只认服务器：房主本地存档不覆盖公共世界
+          载入公共世界(m.seed);
+        } else if (!NET.host && m.seed) applyRemoteSeed(m.seed);
         (m.players || []).forEach(function (p) {
           if (p.id !== NET.myId) netAddPeer(p.id, p.name, p.skin, p.skinData);
         });
@@ -3871,8 +3895,9 @@
           t: 'st', x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2),
           yaw: +P.yaw.toFixed(3), pitch: +P.pitch.toFixed(3),
           mv: (Math.hypot(P.vel.x, P.vel.z) > 0.6 || !P.onGround) ? 1 : 0,
-          skin: skinId, skinMode: skin.mode, seed: WORLD.seedText
+          skin: skinId, skinMode: skin.mode
         };
+        if (!NET.permanent) pkt.seed = WORLD.seedText;
         // 图片数据体积大，只在连上/换皮/新人加入后的几个包里带，之后靠 skinMode 维持
         if (skinBurst > 0 && skin.mode === 'png') {
           pkt.skinData = skinNetData();
@@ -3924,6 +3949,7 @@
 
   function netLeave(silent) {
     NET.on = false;
+    NET.permanent = false;
     if (NET.connT) { clearInterval(NET.connT); NET.connT = null; }
     if (NET.ws) { try { NET.ws.onclose = null; NET.ws.close(); } catch (e) { } NET.ws = null; }
     for (var id in NET.peers) netDropPeer(id);
@@ -4379,6 +4405,63 @@
   }
 
   /* 存档选择：渲染 4 个槽位 + 旧自动存档；点槽位把它镜像到 SAVE_KEY 再进游戏 */
+  // 选槽后必须真的把那一槽装进当前场景：boot 只读了页面打开那一刻的 SAVE_KEY
+  function 切换槽位(s) {
+    activeSlot = s;
+    try {
+      if (s > 0) {
+        var raw = localStorage.getItem(slotKey(s));
+        if (raw) localStorage.setItem(SAVE_KEY, raw);
+        else localStorage.removeItem(SAVE_KEY);
+      }
+    } catch (e) { }
+    var saved = loadGame();
+    if (saved) {
+      if (saved.player) {
+        P.pos.set(saved.player.x, saved.player.y, saved.player.z);
+        P.yaw = saved.player.yaw || 0;
+        P.pitch = saved.player.pitch || 0;
+      }
+      if (typeof saved.tod === 'number' && saved.tod >= 0 && saved.tod < 1) tod = saved.tod;
+      if (typeof saved.hp === 'number' && saved.hp > 0) hp = Math.min(MAX_HP, saved.hp);
+      if (typeof saved.food === 'number') food = Math.min(MAX_FOOD, saved.food);
+      if (saved.inv && saved.inv.length === INV_SIZE) {
+        for (var i = 0; i < INV_SIZE; i++) {
+          var v = saved.inv[i];
+          inv[i] = (v && v[0] && v[1] > 0) ? { id: v[0], n: Math.min(STACK_MAX, v[1]) } : null;
+        }
+        hotbarIndex = (saved.hot >= 0 && saved.hot < HOTBAR_SIZE) ? saved.hot : 0;
+      }
+      if (saved.ach && typeof saved.ach === 'object') achGot = saved.ach;
+      if (saved.skin && typeof saved.skin === 'object') {
+        var si = (typeof saved.skin.i === 'number' && saved.skin.i >= 0 && saved.skin.i < SKINS.length) ? saved.skin.i : 0;
+        var sd = typeof saved.skin.data === 'string' ? saved.skin.data : '';
+        skin = { mode: saved.skin.mode === 'png' && sd ? 'png' : 'color', i: si, data: sd };
+        skinId = si;
+      }
+      dead = false;
+    } else {
+      世界种子('FESUI');
+      edits.clear();
+      starterKit();
+      hp = MAX_HP; food = MAX_FOOD; tod = 0.25; achGot = {}; dead = false;
+      P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5); P.yaw = 0; P.pitch = 0;
+    }
+    chunks.forEach(function (c) { disposeChunk(c); });
+    chunks.clear();
+    for (var k = 0; k < 60; k++) streamChunks(P.pos.x, P.pos.z);
+    if (playerCollides(P.pos.x, P.pos.y, P.pos.z)) dropPlayerToGround();
+    var badge = document.getElementById('seedBadge');
+    if (badge) badge.textContent = '种子：' + WORLD.seedText;
+    var seedIn = document.getElementById('seedInput');
+    if (seedIn) seedIn.value = WORLD.seedText;
+    renderHotbar();
+    renderVitals();
+    saveDirty = false;
+    showTip(saved ? ('已载入世界 ' + s) : '新世界已生成');
+    开始进游戏();
+  }
+
   function renderSlots() {
     var list = document.getElementById('slotList');
     if (!list) { 开始进游戏(); return; }
@@ -4410,17 +4493,7 @@
     list.innerHTML = html;
     Array.prototype.forEach.call(list.querySelectorAll('.slot-item'), function (b) {
       b.addEventListener('click', function () {
-        var s = +b.getAttribute('data-s');
-        activeSlot = s;
-        try {
-          if (s > 0) {
-            var raw = localStorage.getItem(slotKey(s));
-            if (raw) localStorage.setItem(SAVE_KEY, raw);
-            else localStorage.removeItem(SAVE_KEY);
-          }
-          // 槽 0：继续旧档，SAVE_KEY 原样不动
-        } catch (e) { }
-        开始进游戏();
+        切换槽位(+b.getAttribute('data-s'));
       });
     });
     Array.prototype.forEach.call(list.querySelectorAll('.slot-del'), function (b) {
@@ -4741,6 +4814,7 @@
     info: function () {
       return {
         mode: NET.mode, on: NET.on, host: NET.host, room: NET.room, relay: NET.relay,
+        perm: NET.permanent,
         url: NET.relay && NET.room ? netRoomUrl(NET.relay, NET.room) : '', err: NET.lastErr
       };
     },
@@ -4750,7 +4824,7 @@
       return r;
     },
     state: function () {
-      return { on: NET.on, host: NET.host, id: NET.myId, addr: NET.addr, peers: Object.keys(NET.peers).length, mobs: NET.mobNet.size };
+      return { on: NET.on, host: NET.host, perm: NET.permanent, id: NET.myId, addr: NET.addr, peers: Object.keys(NET.peers).length, mobs: NET.mobNet.size };
     },
     send: netSend,
     mobIds: function () {
