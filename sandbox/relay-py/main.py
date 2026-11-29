@@ -33,11 +33,62 @@ from aiohttp import web, WSMsgType
     "空房保留毫秒": 60000,         # 空房留 1 分钟
     "单连接消息上限每分钟": 1800,
     "单条消息字节上限": 64 * 1024,
+    "永久房间码": "SHARE1",        # 官方共享世界：常驻、对外公开、改动落盘
+    "永久世界存档": os.environ.get("SHARE_WORLD_FILE", "share_world.json"),
+    "落盘间隔秒": 5,
 }
+永久世界默认种子 = "town"
 
 房间码规则 = re.compile(r"^[A-Z0-9]{4,12}$")
 房间表 = {}          # 房间码 -> 房间
+落盘脏 = False       # 永久世界有新改动时置 True，由周期任务写盘
 START = time.time()
+
+
+def 标记落盘(房间=None):
+    global 落盘脏
+    落盘脏 = True
+
+
+def 存永久世界():
+    """把永久世界的种子和方块改动写到磁盘，重启不丢"""
+    global 落盘脏
+    房间 = 房间表.get(配置["永久房间码"])
+    if 房间 is None:
+        return
+    数据 = {"seed": 房间.get("seed") or "", "edits": 房间.get("edits") or {}}
+    try:
+        with open(配置["永久世界存档"], "w", encoding="utf-8") as f:
+            json.dump(数据, f, ensure_ascii=False)
+        落盘脏 = False
+    except Exception as e:
+        print("[落盘失败]", e)
+
+
+def 载永久世界():
+    """启动时把上次的永久世界读回来"""
+    房间 = 取房间(配置["永久房间码"])
+    if 房间 is None:
+        return
+    try:
+        with open(配置["永久世界存档"], "r", encoding="utf-8") as f:
+            数据 = json.load(f)
+        房间["seed"] = 数据.get("seed") or 房间["seed"]
+        if 数据.get("seed"):
+            房间["seed_locked"] = True
+        房间["edits"] = {str(k): int(v) for k, v in (数据.get("edits") or {}).items()}
+        print("[永久世界] 已载入 %d 处改动" % len(房间["edits"]))
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print("[永久世界载入失败]", e)
+
+
+async def 落盘任务(app):
+    while True:
+        await asyncio.sleep(配置["落盘间隔秒"])
+        if 落盘脏:
+            await asyncio.get_event_loop().run_in_executor(None, 存永久世界)
 
 
 def now_ms():
@@ -45,9 +96,12 @@ def now_ms():
 
 
 def 新房间(码):
+    永久 = 码 == 配置["永久房间码"]
     return {
         "code": 码,
-        "public": False,      # 房主勾了「对外公开展示」才会出现在 /rooms 列表
+        "public": 永久,       # 房主勾了「对外公开展示」才会出现在 /rooms 列表；永久世界常驻公开
+        "permanent": 永久,    # 永久世界：空房不回收、种子和方块改动落盘
+        "seed": 永久世界默认种子 if 永久 else "",
         "members": [],        # 连接列表，顺序即加入顺序
         "next_id": 1,
         "host": None,
@@ -113,6 +167,8 @@ def 分配id(房间):
 
 
 def 清理房间(房间):
+    if 房间.get("permanent"):
+        return    # 永久世界永不回收，留房间壳和已落盘的改动
     if 房间.get("empty_timer"):
         try:
             房间["empty_timer"].cancel()
@@ -164,7 +220,16 @@ async def 握手(连接, 房间, m):
 
     if 想当房主:
         # 公开展示：房主握手时带 pub:1 才会出现在 /rooms 公共列表（客户端侧只对管理员展示开关）
-        房间["public"] = bool(m.get("pub"))
+        房间["public"] = bool(m.get("pub")) or 房间.get("permanent")
+
+    # 永久世界：种子以服务器为准（房主首次开房时可写入一次），方块改动已存在房间的 edits 里
+    握手种子 = m.get("seed") or ""
+    if 房间.get("permanent"):
+        if 想当房主 and not 房间.get("seed_locked") and 握手种子:
+            房间["seed"] = 握手种子
+            房间["seed_locked"] = True
+            标记落盘(房间)
+        握手种子 = 房间.get("seed") or 握手种子
 
     if 想当房主:
         if not 房间["host"] or 房间["host"]["closed"]:
@@ -208,7 +273,7 @@ async def 握手(连接, 房间, m):
         "players": 玩家列表(房间, 排除=连接),
         "hostName": host_name,
         "edits": edits,
-        "seed": m.get("seed") or "",
+        "seed": 握手种子,
     })
     await 广播(房间, {"t": "j", "id": 连接["id"], "name": 连接["name"],
                        "skin": 连接["skin"], "skinData": 连接["skinData"]}, 除了=连接)
@@ -256,7 +321,7 @@ async def 断开(连接):
 
     print("[离开] %s #%d %s 在线 %d" % (房间["code"], 连接["id"], 连接["name"], len(房间["members"])))
 
-    if not 房间["members"]:
+    if not 房间["members"] and not 房间.get("permanent"):
         async def 回收():
             try:
                 await asyncio.sleep(配置["空房保留毫秒"] / 1000.0)
@@ -342,6 +407,8 @@ async def ws_handler(request):
                 if 键 not in 房间["edits"] and len(房间["edits"]) >= 配置["单房方块改动上限"]:
                     continue
                 房间["edits"][键] = int(data.get("id") or 0)
+                if 房间.get("permanent"):
+                    标记落盘()
                 await 广播(房间, {"t": "blk", "x": x, "y": y, "z": z,
                                    "id": int(data.get("id") or 0), "from": 连接["id"]}, 除了=连接)
                 continue
@@ -379,9 +446,10 @@ async def rooms(request):
         host = r.get("host")
         out.append({
             "room": r["code"],
-            "host": (host["name"] if host and not host["closed"] else "") or "?",
+            "host": (host["name"] if host and not host["closed"] else "") or ("官方共享世界" if r.get("permanent") else "?"),
             "n": len([c for c in r["members"] if not c["closed"]]),
             "max": 配置["每房人数上限"],
+            "perm": bool(r.get("permanent")),
         })
     out.sort(key=lambda x: -x["n"])
     return web.json_response({"rooms": out}, headers={"Access-Control-Allow-Origin": "*"})
@@ -401,6 +469,17 @@ def main():
     # 兼容 /room/CODE 和 /room/CODE/（Node 版两种都收）
     app.router.add_get("/room/{code}", ws_handler)
     app.router.add_get("/room/{code}/", ws_handler)
+
+    async def 启动(app):
+        载永久世界()
+        app["落盘"] = asyncio.ensure_future(落盘任务(app))
+
+    async def 停止(app):
+        app["落盘"].cancel()
+        存永久世界()    # 关停前把最后的改动写盘
+
+    app.on_startup.append(启动)
+    app.on_cleanup.append(停止)
     port = int(os.environ.get("PORT", "8080"))
     # print 不能置 None：发布脚本靠启动日志里的 "Running on" 判定服务已就绪
     web.run_app(app, host="0.0.0.0", port=port, print=lambda s: print(s, flush=True))

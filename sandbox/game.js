@@ -1063,15 +1063,35 @@
     }
     canvas.addEventListener('touchend', endLook);
     canvas.addEventListener('touchcancel', endLook);
+    /* 桌面端视角：Pointer Lock（原版 PC 方案）——点一下画面锁住鼠标，自由转视角，Esc 退出；
+       触摸设备保持「按住拖动」不变 */
     canvas.addEventListener('mousedown', function (e) {
-      // 桌面端调试用：按住鼠标拖动视角
+      if (触摸设备) {
+        // 手机：按住拖动视角
+        input.lookId = 'm'; input.lastX = e.clientX; input.lastY = e.clientY;
+        return;
+      }
+      if (!input.started) return;
+      // 没锁定时，这一下只用来锁鼠标，不当前进
+      if (document.pointerLockElement !== canvas) {
+        if (canvas.requestPointerLock) canvas.requestPointerLock();
+        return;
+      }
       input.lookId = 'm'; input.lastX = e.clientX; input.lastY = e.clientY;
     });
-    canvas.addEventListener('mousemove', function (e) {
-      if (input.lookId !== 'm') return;
-      P.yaw -= (e.clientX - input.lastX) * 0.0038;
-      P.pitch -= (e.clientY - input.lastY) * 0.0038;
-      input.lastX = e.clientX; input.lastY = e.clientY;
+    document.addEventListener('pointerlockchange', function () {
+      if (document.pointerLockElement === canvas) {
+        input.lookId = null;   // 锁定后走 movementX 自由视角，不再用拖动
+      } else {
+        input.lookId = null;
+        if (input.started && !触摸设备) showTip('已退出鼠标锁定，点击画面继续转视角');
+      }
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (document.pointerLockElement !== canvas) return;
+      // 0.0024/像素 ≈ 原版默认灵敏度手感
+      P.yaw -= e.movementX * 0.0024;
+      P.pitch -= e.movementY * 0.0024;
       clampPitch();
     });
     window.addEventListener('mouseup', function () { if (input.lookId === 'm') input.lookId = null; });
@@ -1151,6 +1171,8 @@
     // 鼠标：左键按住挖、右键按住放；滚轮切格（原版）
     canvas.addEventListener('mousedown', function (e) {
       if (!input.started) return;
+      // 桌面端没锁鼠标时，这一下只用于锁定视角，不算挖/放
+      if (!触摸设备 && document.pointerLockElement !== canvas) return;
       if (e.button === 0) { input.mine = true; pulseCrosshair(); }
       else if (e.button === 2) { input.use = true; }
     });
@@ -2752,6 +2774,20 @@
     toggleFly();
     if (!P.fly) showTip('飞行模式关闭');
   });
+  /* 游戏内联机入口：菜单里和联机状态条都能打开联机面板 */
+  var mNetOpenBtn = document.getElementById('mNetOpen');
+  if (mNetOpenBtn) mNetOpenBtn.addEventListener('click', function () {
+    document.getElementById('menu').classList.add('hide');
+    netOpenPanel();
+  });
+  var mNetInfoEl = document.getElementById('mNetInfo');
+  if (mNetInfoEl) {
+    mNetInfoEl.style.cursor = 'pointer';
+    mNetInfoEl.addEventListener('click', function () {
+      document.getElementById('menu').classList.add('hide');
+      netOpenPanel();
+    });
+  }
   document.getElementById('mSave').addEventListener('click', function () {
     saveGame();
     showTip('世界已保存');
@@ -4410,25 +4446,33 @@
   function 拉公共房间() {
     var box = document.getElementById('netPubRooms');
     if (!box || !isAdmin()) return;
-    var 址 = netTrimRelay(netRelayValue()) || RELAY_CHAIN[0];
-    // fetch 不认 ws/wss，转成 http/https
-    var url = 址.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/+$/, '') + '/rooms';
-    // WorkBuddy 发布的网关用 sharecode 鉴权，其它中继不用管
-    if (/workbuddy\.host/i.test(url)) url += '?sharecode=DDEGNE33WA';
+    // 公共房间列表固定从官方中继（回退链第一个，WorkBuddy 发布端）拉取，
+    // 跟输入框里选的中继无关——CF Worker 版没有 /rooms 接口
+    var 官方 = RELAY_CHAIN[0];
+    // 官方地址带 ?sharecode= 查询串，路径要插在查询串前面
+    var 官方基 = 官方, 官方查 = '';
+    var 问 = 官方.indexOf('?');
+    if (问 >= 0) { 官方查 = 官方.slice(问); 官方基 = 官方.slice(0, 问); }
+    var url = 官方基.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/+$/, '') + '/rooms' + 官方查;
     box.innerHTML = '<div class="np dim">正在获取公共房间…</div>';
     fetch(url).then(function (r) { return r.json(); }).then(function (d) {
       var rs = (d && d.rooms) || [];
       if (!rs.length) { box.innerHTML = '<div class="np dim">暂时没有公开房间</div>'; return; }
+      // 永久世界置顶，其余按人数
+      rs.sort(function (a, b) { return (b.perm ? 1 : 0) - (a.perm ? 1 : 0) || b.n - a.n; });
       box.innerHTML = rs.map(function (x) {
-        return '<div class="np"><b>' + x.host + '</b> 的房间 · ' + x.room
+        var 名 = x.perm ? '<b>官方共享世界</b> · 永久公开' : '<b>' + x.host + '</b> 的房间';
+        return '<div class="np">' + 名 + ' · ' + x.room
           + '（' + x.n + '/' + x.max + '） <button data-j="' + x.room + '" style="padding:4px 10px;font-size:11px">加入</button></div>';
       }).join('');
       Array.prototype.forEach.call(box.querySelectorAll('[data-j]'), function (b) {
         b.addEventListener('click', function () {
           if (!netGatePass()) return;
-          if (netCodeEl) netCodeEl.value = b.getAttribute('data-j');
+          var 码 = b.getAttribute('data-j');
+          if (netCodeEl) netCodeEl.value = 码;
           netEnterWorld();
-          netJoinPublic(netNameValue(), netRelayValue(), b.getAttribute('data-j'));
+          // 加入公共房间走官方中继，不看你输入框里填的地址
+          netJoinPublic(netNameValue(), 官方, 码);
           showTip('正在加入公共房间…');
         });
       });
