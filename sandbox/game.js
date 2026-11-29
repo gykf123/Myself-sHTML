@@ -801,18 +801,58 @@
   );
   heldMesh.add(heldEdge);
 
+  // 手持非方块物品（苹果、木棍、工具、材料）：显示一张图标面片。
+  // 关键：物品和方块共用一套 ID，19 既是苹果又是床头，绝不能用 id 直接当方块号。
+  var heldFlatTex = {};
+  function heldItemTex(id) {
+    if (heldFlatTex[id]) return heldFlatTex[id];
+    var cv = document.createElement('canvas');
+    cv.width = cv.height = 48;
+    var g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    drawItemIcon(g, itemIconKind(id) || 'stone');
+    var tx = new THREE.CanvasTexture(cv);
+    tx.magFilter = THREE.NearestFilter;
+    tx.minFilter = THREE.NearestFilter;
+    tx.generateMipmaps = false;
+    if (THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding;
+    heldFlatTex[id] = tx;
+    return tx;
+  }
+  var heldFlat = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.34),
+    new THREE.MeshBasicMaterial({ map: heldItemTex(19), transparent: true, alphaTest: 0.1 })
+  );
+  heldFlat.position.set(0.02, 0.04, -0.5);
+  heldFlat.rotation.set(0.06, -0.34, 0.04);
+  heldFlat.visible = false;
+  armPivot.add(heldFlat);
+
   var heldId = -1;
   function updateHeld() {
     var id = selectedId();
     if (id === heldId) return;
     heldId = id;
-    // 物品号和方块号是两套：床物品 27 对应方块 16，门物品 29 对应方块 20
-    var blockId = (ITEMS[id] && ITEMS[id].place) || id;
-    if (!blockId || !BLOCKS[blockId]) { heldMesh.visible = false; return; }
-    heldMesh.material = heldMats(blockId);
-    // 床和门都是扁的，手里拿着也别端着个大方块
-    heldMesh.scale.set(0.42, (blockId === 16 || blockId === 19 || (blockId >= 20 && blockId <= 27)) ? 0.42 * 0.38 : 0.42, 0.42);
-    heldMesh.visible = true;
+    // 物品号和方块号是两套，只认「明确可放置」的东西：
+    //   方块本身 → 3D 方块；床物品 27→方块16、门物品 29→方块20 → 3D 方块；
+    //   苹果/木棍/镐子这类纯物品没有 place → 显示图标，不能回退 id 撞上方块号。
+    var place = ITEMS[id] ? ITEMS[id].place : (BLOCKS[id] ? id : 0);
+    if (place && BLOCKS[place]) {
+      heldMesh.material = heldMats(place);
+      // 床和门都是扁的，手里拿着也别端着个大方块
+      heldMesh.scale.set(0.42, (BLOCKS[place].bed || BLOCKS[place].door) ? 0.42 * 0.38 : 0.42, 0.42);
+      heldMesh.visible = true;
+      heldFlat.visible = false;
+      return;
+    }
+    heldMesh.visible = false;
+    if (ITEMS[id]) {
+      heldFlat.material.map = heldItemTex(id);
+      heldFlat.material.needsUpdate = true;
+      heldFlat.visible = true;
+    } else {
+      heldFlat.visible = false;
+    }
   }
 
   var swingT = 0, walkPhase = 0;
@@ -1054,6 +1094,14 @@
     }
     g.fillStyle = '#bbb'; g.fillRect(12, 12, 24, 24);
   }
+  // 物品号 → 图标样式。物品号优先：16 是木棍不是床，19 是苹果不是床头。
+  function itemIconKind(id) {
+    if (!ITEMS[id]) return '';
+    return ITEMS[id].kind === 'tool'
+      ? (id === 25 ? 'tool_diamond' : id === 18 ? 'tool_stone' : id === 17 ? 'tool_wood'
+        : id === 28 ? 'tool_axe' : 'tool_iron')
+      : ITEMS[id].icon;
+  }
   function iconURL(id) {
     if (iconCache[id]) return iconCache[id];
     var cv = document.createElement('canvas');
@@ -1061,12 +1109,7 @@
     var g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
     if (ITEMS[id]) {
-      // 物品号优先：背包里 16 是木棍，不是方块 16 的床
-      var kind = ITEMS[id].kind === 'tool'
-        ? (id === 25 ? 'tool_diamond' : id === 18 ? 'tool_stone' : id === 17 ? 'tool_wood'
-          : id === 28 ? 'tool_axe' : 'tool_iron')
-        : ITEMS[id].icon;
-      drawItemIcon(g, kind);
+      drawItemIcon(g, itemIconKind(id));
     } else if (BLOCKS[id]) {
       var t = BLOCKS[id].side;
       g.drawImage(atlasCanvas, (t % ATLAS_N) * TILE, ((t / ATLAS_N) | 0) * TILE, TILE, TILE, 0, 0, 48, 48);
@@ -4548,6 +4591,12 @@
     blockTex: function (id) {
       var d = BLOCKS[id];
       return d ? { top: d.top, side: d.side, bottom: d.bottom } : null;
+    },
+    // 调试用：手持显示状态。cube=3D方块（返回方块号），flat=物品图标（返回物品号）
+    heldView: function () {
+      updateHeld();
+      return heldMesh.visible ? { type: 'cube', id: heldId, place: ITEMS[heldId] ? (ITEMS[heldId].place || 0) : heldId }
+        : heldFlat.visible ? { type: 'flat', id: heldId } : { type: 'none', id: heldId };
     },
     state: function () {
       var ec = 0;
