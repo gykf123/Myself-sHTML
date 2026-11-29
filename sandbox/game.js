@@ -515,6 +515,54 @@
   ];
   var TRI = [0, 1, 2, 0, 2, 3];
 
+  // 床：两格拼成一张扁床，床头那格竖起靠背，不再画成 1×1×1 的大方块。
+  // 直接复用 FACES 的顶点和绕序来拼小盒子，保证每个面朝外，UV/亮度也和方块一致。
+  function 床几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
+    var def = BLOCKS[id];
+    var du = 1 / ATLAS_N;
+
+    // 拼一个贴地小盒子：cx/cy/cz 是最小角，sx/sy/sz 是三轴尺寸
+    function 盒(cx, cy, cz, sx, sy, sz, topTile, sideTile, botTile, bright) {
+      for (var f = 0; f < 6; f++) {
+        var F = FACES[f];
+        var tile = F.d[1] > 0 ? topTile : (F.d[1] < 0 ? botTile : sideTile);
+        var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
+        var u1 = u0 + du, v1 = v0 + du;
+        var sh = F.s * bright * tint;
+        for (var t = 0; t < 6; t++) {
+          var k = TRI[t], vv = F.v[k];
+          P.push(cx + vv[0] * sx, cy + vv[1] * sy, cz + vv[2] * sz);
+          U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
+          C.push(sh, sh, sh);
+        }
+      }
+    }
+
+    // 找同床另一半，推断靠背朝哪边：床脚看向床头，床头背对床脚
+    function 邻居(nx, nz) {
+      if (nx >= 0 && nx < CH && nz >= 0 && nz < CH) return data[nx + nz * CH + y * CH * CH];
+      return getBlock(ox + nx, y, oz + nz);
+    }
+    var dirs = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
+    var hd = { x: 0, z: 1 };
+    for (var i = 0; i < 4; i++) {
+      var d = dirs[i], nb = 邻居(x + d.x, z + d.z);
+      if (id === 16 && nb === 19) { hd = d; break; }
+      if (id === 19 && nb === 16) { hd = { x: -d.x, z: -d.z }; break; }
+    }
+
+    var BH = 0.3;                       // 床板厚度：贴地的一层
+    盒(x, y, z, 1, BH, 1, def.top, def.side, def.bottom, 1.0);
+
+    if (id === 19) {                    // 床头：靠背竖在外侧边
+      var H = 0.9, TH = 0.25;
+      if (hd.z > 0)      盒(x, y, z + 1 - TH, 1, H, TH, def.top, def.side, def.side, 0.95);
+      else if (hd.z < 0) 盒(x, y, z, 1, H, TH, def.top, def.side, def.side, 0.95);
+      else if (hd.x > 0) 盒(x + 1 - TH, y, z, TH, H, 1, def.top, def.side, def.side, 0.95);
+      else               盒(x, y, z, TH, H, 1, def.top, def.side, def.side, 0.95);
+    }
+  }
+
   function buildMesh(c) {
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
@@ -527,6 +575,10 @@
           if (!id) continue;
           var def = BLOCKS[id] || BLOCKS[1];
           var tint = 0.93 + hashf(x + ox * 3, y * 7, z + oz * 3) * 0.14;
+          if (def.bed) {
+            床几何(x, y, z, id, ox, oz, data, tint, P, U, C);
+            continue;
+          }
           for (var f = 0; f < 6; f++) {
             var F = FACES[f];
             var nx = x + F.d[0], ny = y + F.d[1], nz = z + F.d[2];
@@ -676,6 +728,8 @@
     heldId = id;
     if (!id || !BLOCKS[id]) { heldMesh.visible = false; return; }
     heldMesh.material = heldMats(id);
+    // 床是扁的，手里拿着也别端着个大方块
+    heldMesh.scale.set(0.42, (id === 16 || id === 19) ? 0.42 * 0.38 : 0.42, 0.42);
     heldMesh.visible = true;
   }
 
@@ -4308,6 +4362,17 @@
       // 切格冷却、抬手动作都会一起更新，调试时看到的才是真实交互结果。
       for (var i = 0; i < HOTBAR_SIZE; i++) if (inv[i] && inv[i].id === id) { selectHotbar(i); return true; }
       return false;
+    },
+    // 调试用：床模型的顶点规格。床脚应是扁平的（maxY≈0.3），床头带靠背（maxY≈0.9）
+    bedModel: function (isHead) {
+      var P = [], U = [], C = [];
+      床几何(0, 0, 0, isHead ? 19 : 16, 0, 0, {}, 1, P, U, C);
+      var maxY = 0, minY = 1e9;
+      for (var i = 1; i < P.length; i += 3) {
+        if (P[i] > maxY) maxY = P[i];
+        if (P[i] < minY) minY = P[i];
+      }
+      return { verts: P.length / 3, minY: minY, maxY: Math.round(maxY * 1000) / 1000 };
     },
     state: function () {
       var ec = 0;
