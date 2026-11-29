@@ -37,8 +37,9 @@
     13: { name: '钻石矿', top: 14, side: 14, bottom: 14, color: '#63d9d0', hard: 7.5, tool: 'pick', needTier: 3, drop: 23, deep: 2 },
     14: { name: '基岩',   top: 15, side: 15, bottom: 15, color: '#2c2c2c', hard: Infinity, unbreakable: true },
     15: { name: '工作台', top: 8, side: 8, bottom: 8, color: '#b78448', hard: 2.0,  tool: 'axe' },
-    // 床：可放置方块，对着它按放置键睡觉；挖掉掉落 27 号物品「床」
-    16: { name: '床', top: 16, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true }
+    // 床：两格长。16 是床脚、19 是床头，任意一格挖掉都整张床掉落 27 号物品
+    16: { name: '床', top: 16, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true },
+    19: { name: '床头', top: 19, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true, bedHead: true }
   };
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
@@ -274,9 +275,17 @@
       var seam = (y % 5 === 0) ? 0.72 : 1;
       return mul('#a87f46', (0.82 + n * 0.3) * seam);
     });
+    // 19 床头顶面：枕头占大半张，剩下的铺白床单；和 16 拼起来就是一整张两格床
+    tilePixels(19, function (x, y) {
+      var n = hashf(x, y, 239);
+      var frame = x === 0 || x === 15 || y === 0 || y === 15;
+      if (frame) return mul('#6b4a2a', 0.82 + n * 0.3);
+      if (y <= 9 && x >= 2 && x <= 13) return mul('#f4f1e6', 0.9 + n * 0.14);
+      return mul('#e6e0d0', 0.9 + n * 0.12);
+    });
   }
   paintAtlas();
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].forEach(function (t) { edgeDarken(t, 0.9); });
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].forEach(function (t) { edgeDarken(t, 0.9); });
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.magFilter = THREE.NearestFilter;
@@ -1313,6 +1322,11 @@
       mineReset();
       mineCount++;
       if (hit.id === 5) woodMined++;
+      // 挖床任意一半：整张床一起消失，只掉一张床
+      if (hit.id === 16 || hit.id === 19) {
+        var 另一半 = 同床另一半(hit.x, hit.y, hit.z);
+        if (另一半) setBlock(hit.x + 另一半.x, hit.y, hit.z + 另一半.z, 0);
+      }
       setBlock(hit.x, hit.y, hit.z, 0);
       spawnParticles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, def ? def.color : '#888888', 9);
       var drop = (def && def.drop) || hit.id;
@@ -1392,20 +1406,61 @@
     return true;
   }
 
-  // 睡觉：准星对着床方块（距离 6.5 内）时按放置键，天黑且附近没怪就一觉睡到清晨
-  function sleepInBed() {
-    var hit = currentHit();
-    if (!hit || !BLOCKS[hit.id] || !BLOCKS[hit.id].bed) return false;
-    if (!isNight) { showTip('天还亮着，等入夜再躺下'); return true; }
-    var near = 0;
-    for (var i = 0; i < mobs.length; i++) {
-      if (mobs[i].pos.distanceTo(P.pos) < 9) near++;
+  // 床是两格长的：16 床脚 + 19 床头，睡的是整张床的中心
+  var 睡觉动画 = null, 睡觉遮罩 = null;
+
+  function 睡觉层() {
+    if (!睡觉遮罩) {
+      睡觉遮罩 = document.createElement('div');
+      睡觉遮罩.id = 'sleepFade';
+      睡觉遮罩.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#05070a;opacity:0;pointer-events:none;z-index:900;display:flex;align-items:center;justify-content:center;color:#d7e6f2;font:600 28px system-ui,sans-serif;letter-spacing:4px';
+      睡觉遮罩.innerHTML = '<span>Z z z…</span>';
+      document.body.appendChild(睡觉遮罩);
     }
-    if (near > 0) {
-      showTip('附近还有 ' + near + ' 只怪，先清干净才睡得着');
-      sfx(150, 0.12, 'square', 0.06);
-      return true;
+    return 睡觉遮罩;
+  }
+
+  // 床沿视线方向铺开；正前放不下就反过来，至少别让玩家白拿一张床
+  function 床朝向() {
+    var d = cameraDir();
+    if (Math.abs(d.z) >= Math.abs(d.x)) return { x: 0, z: d.z > 0 ? 1 : -1 };
+    return { x: d.x > 0 ? 1 : -1, z: 0 };
+  }
+
+  function 同床另一半(x, y, z) {
+    var d = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (var i = 0; i < d.length; i++) {
+      var nx = x + d[i][0], nz = z + d[i][1];
+      var id = getBlock(nx, y, nz);
+      if (id === 16 || id === 19) return { x: d[i][0], z: d[i][1] };
     }
+    return null;
+  }
+
+  function 床中心(x, y, z) {
+    var n = 同床另一半(x, y, z);
+    return {
+      x: x + 0.5 + (n ? n.x * 0.5 : 0),
+      y: y + 0.32,
+      z: z + 0.5 + (n ? n.z * 0.5 : 0)
+    };
+  }
+
+  // 躺下 → 画面淡入 → 一觉到天亮 → 淡出。摄像机在这段时间交给动画，别被 updatePlayer 抢回去
+  function updateSleep(dt) {
+    var a = 睡觉动画;
+    if (!a) return;
+    a.t += dt;
+    var k = Math.min(1, a.t / 0.4);
+    var e = k * k * (3 - 2 * k);
+    camera.position.set(a.sx + (a.tx - a.sx) * e, a.sy + (a.ty - a.sy) * e, a.sz + (a.tz - a.sz) * e);
+    camera.rotation.set(-0.12 * e, a.yaw, 0);
+    var fade = Math.min(Math.min(1, a.t / 0.45), Math.max(0, (a.dur - a.t) / 0.45)) * 0.94;
+    睡觉层().style.opacity = fade;
+    if (a.t < a.dur) return;
+
+    睡觉层().style.opacity = 0;
+    睡觉动画 = null;
     hp = Math.min(MAX_HP, hp + 6);
     food = Math.max(0, food - 1);
     tod = 0.03;                 // 推到日出之后
@@ -1416,6 +1471,36 @@
     spawnParticles(P.pos.x, P.pos.y + 0.7, P.pos.z, '#ffd9a0', 10);
     sfx(420, 0.28, 'sine', 0.06);
     showTip('睡了一觉，天亮了 · 生命 +6');
+  }
+
+  // 睡觉：准星对着床任意一格（距离 6.5 内）时按放置键，天黑且附近没怪就躺下
+  function sleepInBed() {
+    var hit = currentHit();
+    if (!hit || !BLOCKS[hit.id] || !BLOCKS[hit.id].bed) return false;
+    if (睡觉动画) return true;
+    if (!isNight) { showTip('天还亮着，等入夜再躺下'); return true; }
+    var near = 0;
+    for (var i = 0; i < mobs.length; i++) {
+      if (mobs[i].pos.distanceTo(P.pos) < 9) near++;
+    }
+    if (near > 0) {
+      showTip('附近还有 ' + near + ' 只怪，先清干净才睡得着');
+      sfx(150, 0.12, 'square', 0.06);
+      return true;
+    }
+    var c = 床中心(hit.x, hit.y, hit.z);
+    input.mine = false; input.use = false; input.jump = false;
+    placeCooldown = 0.8;
+    P.pos.set(c.x, hit.y + 1, c.z);
+    P.vel.set(0, 0, 0);
+    睡觉动画 = {
+      t: 0, dur: 1.6, yaw: P.yaw,
+      sx: camera.position.x, sy: camera.position.y, sz: camera.position.z,
+      tx: c.x, ty: c.y, tz: c.z
+    };
+    睡觉层().style.opacity = 0;
+    showTip('躺下…');
+    sfx(260, 0.22, 'sine', 0.05);
     return true;
   }
 
@@ -1443,15 +1528,34 @@
     if (getBlock(tx, ty, tz)) return false;
     // 不能卡在自己身体里
     var px = P.pos.x, py = P.pos.y, pz = P.pos.z;
-    if (tx + 1 > px - HALF && tx < px + HALF &&
-        ty + 1 > py && ty < py + PHEIGHT &&
-        tz + 1 > pz - HALF && tz < pz + HALF) return false;
+    function 挡自己(x, y, z) {
+      return x + 1 > px - HALF && x < px + HALF &&
+             y + 1 > py && y < py + PHEIGHT &&
+             z + 1 > pz - HALF && z < pz + HALF;
+    }
+    if (挡自己(tx, ty, tz)) return false;
+    // 床脚定下来后还得给床头留一格；正反两个方向都塞不下就不放
+    var 床头 = null;
+    if (放哪个 === 16) {
+      var dir = 床朝向();
+      var hx = tx + dir.x, hz = tz + dir.z;
+      if (hx === tx && hz === tz) return false;
+      if (getBlock(hx, ty, hz) || 挡自己(hx, ty, hz)) {
+        hx = tx - dir.x; hz = tz - dir.z;
+      }
+      if (getBlock(hx, ty, hz) || 挡自己(hx, ty, hz)) {
+        showTip('床头没地方放了'); return false;
+      }
+      床头 = { x: hx, y: ty, z: hz };
+    }
     setBlock(tx, ty, tz, 放哪个);
+    if (床头) setBlock(床头.x, 床头.y, 床头.z, 19);
     slot.n--;
     // 刚放下的地方有掉落物会被埋住，顺手把它们推出来，别让玩家看着地上的东西捡不到
     for (var li = loots.length - 1; li >= 0; li--) {
       var lp = loots[li].m.position;
       if (Math.floor(lp.x) === tx && Math.floor(lp.y) === ty && Math.floor(lp.z) === tz) lp.y = ty + 1.1;
+      if (床头 && Math.floor(lp.x) === 床头.x && Math.floor(lp.y) === 床头.y && Math.floor(lp.z) === 床头.z) lp.y = ty + 1.1;
     }
     if (slot.n <= 0) inv[hotbarIndex] = null;
     placeCount++;
@@ -4005,13 +4109,20 @@
     var dt = Math.min(clock.getDelta(), 0.05);
 
     if (input.started) {
-      updatePlayer(dt);
-      doMine(dt);
-      placeCooldown = Math.max(0, placeCooldown - dt);
-      updatePlacing(dt);
-      updateEating(dt);
-      updateMobs(dt);
-      updateVitals(dt);
+      if (睡觉动画) {
+        // 躺下的 1.6 秒：摄像机和画面归睡觉动画管，玩家输入不参与
+        updateSleep(dt);
+        updateMobs(dt);
+        updateVitals(dt);
+      } else {
+        updatePlayer(dt);
+        doMine(dt);
+        placeCooldown = Math.max(0, placeCooldown - dt);
+        updatePlacing(dt);
+        updateEating(dt);
+        updateMobs(dt);
+        updateVitals(dt);
+      }
     }
     updateLoots(dt);
     updateParticles(dt);
@@ -4234,6 +4345,7 @@
     },
     breakSeconds: breakSeconds,
     speeds: function () { return { walk: WALK_SPEED, sprint: SPRINT_SPEED, sneak: SNEAK_SPEED, fly: FLY_SPEED, jump: JUMP, grav: GRAV }; },
+    sleeping: function () { return !!睡觉动画; },
     count: function (id) { var n = 0; for (var i = 0; i < INV_SIZE; i++) if (inv[i] && inv[i].id === id) n += inv[i].n; return n; },
     loots: function () { return loots.map(function (L) { return [L.id, L.n, Math.round(L.m.position.x * 100) / 100, Math.round(L.m.position.y * 100) / 100, Math.round(L.m.position.z * 100) / 100]; }); },
     clearLoots: function () { loots.forEach(function (L) { scene.remove(L.m); }); loots.length = 0; },
