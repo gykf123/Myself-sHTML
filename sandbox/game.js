@@ -854,7 +854,9 @@
 
   var iconCache = {};
   function itemName(id) {
-    return (BLOCKS[id] && BLOCKS[id].name) || (ITEMS[id] && ITEMS[id].name) || ('物品' + id);
+    // 背包和合成表里的 id 都是「物品号」。物品 16 是木棍，方块 16 是床，
+    // 先查方块会把木棍叫成床，所以这里必须先查 ITEMS。
+    return (ITEMS[id] && ITEMS[id].name) || (BLOCKS[id] && BLOCKS[id].name) || ('物品' + id);
   }
   function drawItemIcon(g, kind) {
     g.fillStyle = 'rgba(8,12,16,.22)'; g.fillRect(2, 2, 44, 44);
@@ -912,16 +914,16 @@
     cv.width = cv.height = 48;
     var g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
-    if (BLOCKS[id]) {
-      var t = BLOCKS[id].side;
-      g.drawImage(atlasCanvas, (t % ATLAS_N) * TILE, ((t / ATLAS_N) | 0) * TILE, TILE, TILE, 0, 0, 48, 48);
-    } else if (ITEMS[id]) {
-      // 镐子优先按镐子画，剩下的按材料图标画
+    if (ITEMS[id]) {
+      // 物品号优先：背包里 16 是木棍，不是方块 16 的床
       var kind = ITEMS[id].kind === 'tool'
         ? (id === 25 ? 'tool_diamond' : id === 18 ? 'tool_stone' : id === 17 ? 'tool_wood'
           : id === 28 ? 'tool_axe' : 'tool_iron')
         : ITEMS[id].icon;
       drawItemIcon(g, kind);
+    } else if (BLOCKS[id]) {
+      var t = BLOCKS[id].side;
+      g.drawImage(atlasCanvas, (t % ATLAS_N) * TILE, ((t / ATLAS_N) | 0) * TILE, TILE, TILE, 0, 0, 48, 48);
     } else {
       drawItemIcon(g, 'stone');
     }
@@ -4302,7 +4304,9 @@
     getBlock: getBlock,
     setBlock: setBlock,
     select: function (id) {
-      for (var i = 0; i < HOTBAR_SIZE; i++) if (inv[i] && inv[i].id === id) { hotbarIndex = i; renderHotbar(); return true; }
+      // 走和玩家点击热键栏完全一样的路径：这样手持名称提示（hotname）、
+      // 切格冷却、抬手动作都会一起更新，调试时看到的才是真实交互结果。
+      for (var i = 0; i < HOTBAR_SIZE; i++) if (inv[i] && inv[i].id === id) { selectHotbar(i); return true; }
       return false;
     },
     state: function () {
