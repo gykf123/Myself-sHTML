@@ -1680,6 +1680,13 @@
       if (hit.id === 16 || hit.id === 19) {
         var 另一半 = 同床另一半(hit.x, hit.y, hit.z);
         if (另一半) setBlock(hit.x + 另一半.x, hit.y, hit.z + 另一半.z, 0);
+        if (bedSpawn && bedSpawn.y === hit.y &&
+            ((bedSpawn.x === hit.x && bedSpawn.z === hit.z) ||
+             (另一半 && bedSpawn.x === hit.x + 另一半.x && bedSpawn.z === hit.z + 另一半.z))) {
+          bedSpawn = null;
+          saveDirty = true;
+          showTip('床被拆了，重生点已失效');
+        }
       }
       // 挖门任意一半：整扇门一起消失，只掉一扇门
       if (hit.id >= 20 && hit.id <= 27) {
@@ -1883,7 +1890,9 @@
       tx: c.x, ty: c.y, tz: c.z
     };
     睡觉层().style.opacity = 0;
-    showTip('躺下…');
+    bedSpawn = { x: hit.x, y: hit.y, z: hit.z };
+    saveDirty = true;
+    showTip('躺下… · 重生点已设在床边');
     sfx(260, 0.22, 'sine', 0.05);
     return true;
   }
@@ -2478,6 +2487,7 @@
   var hp = MAX_HP, food = MAX_FOOD, saturation = MAX_FOOD;
   var hurtTimer = 0, regenTimer = 0, starveTimer = 0, foodTimer = 0, sprintFoodTimer = 0;
   var dead = false;
+  var bedSpawn = null;   // 睡觉设下的重生点 {x,y,z}，拆床后失效
   // MC 原版回血：饥饿 ≥ 18 才回。饱食度满(20)且有饱和度 → 0.5 秒/点、每点扣 6 饱和度（快速回血）；
   // 否则 4 秒/点、每点扣 1 饥饿（慢速回血）。饱和度是隐藏缓冲值，上限等于当前饥饿值，消耗时先扣它。
   var REGEN_FOOD_MIN = 18, REGEN_FAST_PERIOD = 0.5, REGEN_SLOW_PERIOD = 4;
@@ -2645,7 +2655,17 @@
     hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
     hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0;
     P.fly = false;
-    P.pos.set(8.5, surfaceH(8, 8) + 1.2, 8.5);
+    var rx = 8.5, rz = 8.5;
+    if (bedSpawn && typeof bedSpawn.x === 'number' && typeof bedSpawn.z === 'number') {
+      // 床本身挡路，在床四周找一块站得下人的地面重生
+      var cand = [[1,0],[-1,0],[0,1],[0,-1],[0,0]];
+      for (var k = 0; k < cand.length; k++) {
+        var gx = bedSpawn.x + cand[k][0], gz = bedSpawn.z + cand[k][1];
+        var gy = surfaceH(gx, gz) + 1.2;
+        if (!playerCollides(gx + 0.5, gy, gz + 0.5)) { rx = gx + 0.5; rz = gz + 0.5; break; }
+      }
+    }
+    P.pos.set(rx, surfaceH(Math.floor(rx), Math.floor(rz)) + 1.2, rz);
     P.vel.set(0, 0, 0);
     fallStartY = null;
     jumpStarted = false;
@@ -2653,7 +2673,7 @@
     dropPlayerToGround();
     hurtTimer = 1.2;   // 重生保护，避免落地立刻掉血
     renderVitals();
-    showTip('已重生，回出生点了');
+    showTip(bedSpawn ? '已在床边重生' : '已重生，回出生点了');
   }
 
   // 消耗饱腹度：饱和度是缓冲层，先扣它，耗尽了才真正掉饥饿条（MC 原版规则）
@@ -4227,6 +4247,7 @@
         third: thirdPerson ? 1 : 0,
         view: viewMode,
         armor: { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet },
+        bedSpawn: bedSpawn,
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
       };
@@ -4282,6 +4303,7 @@
       if (typeof obj.hp === 'number' && obj.hp > 0) hp = Math.min(MAX_HP, obj.hp);
       if (typeof obj.food === 'number') food = Math.max(0, Math.min(MAX_FOOD, obj.food));
       saturation = typeof obj.sat === 'number' ? Math.max(0, Math.min(food, obj.sat)) : food;
+      if (obj.bedSpawn && typeof obj.bedSpawn.x === 'number') bedSpawn = { x: obj.bedSpawn.x, y: obj.bedSpawn.y, z: obj.bedSpawn.z };
       if (obj.inv && obj.inv.length === INV_SIZE) {
         for (var i = 0; i < INV_SIZE; i++) {
           var v = obj.inv[i];
@@ -4318,7 +4340,7 @@
     P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5);
     P.vel.set(0, 0, 0);
     P.yaw = 0; P.pitch = 0;
-    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; dead = false;
+    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; bedSpawn = null; dead = false;
     armor.head = armor.chest = armor.legs = armor.feet = 0;
     starterKit();
     renderHotbar();
@@ -5496,6 +5518,12 @@
     setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; regenTimer = 0; renderVitals(); },
     setFood: function (v) { food = Math.max(0, Math.min(MAX_FOOD, v)); saturation = Math.min(saturation, food); renderVitals(); },
     setSat: function (v) { saturation = Math.max(0, Math.min(MAX_FOOD, v)); renderVitals(); },
+    respawnPoint: function () { return bedSpawn; },
+    setRespawnPoint: function (x, y, z) {
+      bedSpawn = (x === undefined || x === null) ? null : { x: x, y: y, z: z };
+      saveDirty = true;
+      return bedSpawn;
+    },
     vitals: function () { return [hp, food, dead]; },
     sat: function () { return saturation; },
     tickVitals: function (dt) { updateVitals(dt); return [hp, food, saturation]; },
@@ -5692,6 +5720,7 @@
       if (typeof saved.hp === 'number' && saved.hp > 0) hp = Math.min(MAX_HP, saved.hp);
       if (typeof saved.food === 'number') food = Math.min(MAX_FOOD, saved.food);
       saturation = typeof saved.sat === 'number' ? Math.max(0, Math.min(food, saved.sat)) : food;
+      if (saved.bedSpawn && typeof saved.bedSpawn.x === 'number') bedSpawn = { x: saved.bedSpawn.x, y: saved.bedSpawn.y, z: saved.bedSpawn.z };
       if (saved.inv && saved.inv.length === INV_SIZE) {
         for (var i = 0; i < INV_SIZE; i++) {
           var v = saved.inv[i];
@@ -5711,7 +5740,7 @@
       世界种子('FESUI');
       edits.clear();
       starterKit();
-      hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; tod = 0.25; achGot = {}; dead = false;
+      hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; bedSpawn = null; tod = 0.25; achGot = {}; dead = false;
       P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5); P.yaw = 0; P.pitch = 0;
     }
     chunks.forEach(function (c) { disposeChunk(c); });
