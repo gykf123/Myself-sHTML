@@ -60,9 +60,9 @@
     16: { name: '木棍',   icon: 'stick',  kind: 'mat' },
     17: { name: '木镐',   icon: 'wood',   kind: 'tool', tool: 'pick', speed: 2, tier: 1 },
     18: { name: '石镐',   icon: 'stone',  kind: 'tool', tool: 'pick', speed: 4, tier: 2 },
-    19: { name: '苹果',   icon: 'apple',  kind: 'food', food: 4,   eat: 1.6 },
-    20: { name: '生肉',   icon: 'raw',    kind: 'food', food: 1,   eat: 1.6, cooked: 21 },
-    21: { name: '烤肉',   icon: 'cooked', kind: 'food', food: 8,   eat: 1.6 },
+    19: { name: '苹果',   icon: 'apple',  kind: 'food', food: 4,   sat: 2.4, eat: 1.6 },
+    20: { name: '生肉',   icon: 'raw',    kind: 'food', food: 1,   sat: 0.6, eat: 1.6, cooked: 21 },
+    21: { name: '烤肉',   icon: 'cooked', kind: 'food', food: 8,   sat: 12.8, eat: 1.6 },
     22: { name: '铁锭',   icon: 'iron',   kind: 'mat' },
     23: { name: '钻石',   icon: 'diamond',kind: 'mat' },
     24: { name: '煤炭',   icon: 'coal',   kind: 'mat' },
@@ -1737,13 +1737,14 @@
       var gain = foodDef.food || 2;
       var 吃掉的 = slot.id;
       food = Math.min(MAX_FOOD, food + gain);
+      saturation = Math.min(food, saturation + (foodDef.sat || 0));
       slot.n--;
       if (slot.n <= 0) inv[hotbarIndex] = null;
       eatT = 0;
       if (eatBarBox) eatBarBox.style.opacity = 0;
       saveDirty = true;
       renderHotbar(); renderVitals();
-      showTip('吃了' + itemName(吃掉的) + '，饥饿 +' + gain);
+      showTip('吃了' + itemName(吃掉的) + '，饥饿 +' + gain + '，饱和 +' + (foodDef.sat || 0));
       sfx(520, 0.08, 'sine', 0.07);
     }
   }
@@ -1754,13 +1755,15 @@
     if (!slot || !ITEMS[slot.id] || ITEMS[slot.id].kind !== 'food') return false;
     if (food >= MAX_FOOD) { showTip('还不饿，留着待会儿吃'); return true; }
     var 名 = itemName(slot.id);
-    var gain = ITEMS[slot.id].food || 2;
+    var def = ITEMS[slot.id];
+    var gain = def.food || 2;
     food = Math.min(MAX_FOOD, food + gain);
+    saturation = Math.min(food, saturation + (def.sat || 0));
     slot.n--;
     if (slot.n <= 0) inv[hotbarIndex] = null;
     saveDirty = true;
     renderHotbar(); renderVitals();
-    showTip('吃了' + 名 + '，饥饿 +' + gain);
+    showTip('吃了' + 名 + '，饥饿 +' + gain + '，饱和 +' + (def.sat || 0));
     sfx(520, 0.08, 'sine', 0.07);
     return true;
   }
@@ -2472,12 +2475,13 @@
   /* ===================== 10.5 生命 / 饥饿 ===================== */
   // 原版：生命 20（10 颗心）、饥饿 20（10 个鸡腿），两条都对齐
   var MAX_HP = 20, MAX_FOOD = 20;
-  var hp = MAX_HP, food = MAX_FOOD;
+  var hp = MAX_HP, food = MAX_FOOD, saturation = MAX_FOOD;
   var hurtTimer = 0, regenTimer = 0, starveTimer = 0, foodTimer = 0, sprintFoodTimer = 0;
   var dead = false;
-  // 原版饥饿值 ≥ 18 时每 4 秒回 1 点血，且每次回血扣 0.5 饥饿（"naturalRegeneration" 约 6 点饥饿/点血，
-  // 这里按 UI 只有 20 点整数的量级取 0.5，回满 20 点饥饿刚好回 10 点血，不会一觉饿回去）
-  var REGEN_FOOD_MIN = 18, REGEN_PERIOD = 4, REGEN_FOOD_COST = 0.5;
+  // MC 原版回血：饥饿 ≥ 18 才回。饱食度满(20)且有饱和度 → 0.5 秒/点、每点扣 6 饱和度（快速回血）；
+  // 否则 4 秒/点、每点扣 1 饥饿（慢速回血）。饱和度是隐藏缓冲值，上限等于当前饥饿值，消耗时先扣它。
+  var REGEN_FOOD_MIN = 18, REGEN_FAST_PERIOD = 0.5, REGEN_SLOW_PERIOD = 4;
+  var REGEN_SAT_COST = 6, REGEN_FOOD_COST = 1;
   var STARVE_PERIOD = 4;      // 原版饥饿 0 时每 4 秒掉 1 点血
 
   var HEART_SVG = '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="currentColor" stroke="rgba(0,0,0,.45)" stroke-width="1.1" stroke-linejoin="round"/>';
@@ -2638,7 +2642,7 @@
 
   function respawn() {
     dead = false;
-    hp = MAX_HP; food = MAX_FOOD;
+    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
     hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0;
     P.fly = false;
     P.pos.set(8.5, surfaceH(8, 8) + 1.2, 8.5);
@@ -2652,6 +2656,17 @@
     showTip('已重生，回出生点了');
   }
 
+  // 消耗饱腹度：饱和度是缓冲层，先扣它，耗尽了才真正掉饥饿条（MC 原版规则）
+  function 消耗饱腹(n) {
+    if (saturation > 0) {
+      var used = Math.min(saturation, n);
+      saturation -= used;
+      n -= used;
+    }
+    if (n > 0) food = Math.max(0, food - n);
+    renderVitals();
+  }
+
   function updateVitals(dt) {
     if (dead) return;
     if (hurtTimer > 0) hurtTimer -= dt;
@@ -2659,20 +2674,22 @@
     // 疾跑消耗饥饿
     if (sprinting && Math.hypot(P.vel.x, P.vel.z) > 1.2) {
       sprintFoodTimer += dt;
-      if (sprintFoodTimer > 3.5) { sprintFoodTimer = 0; food = Math.max(0, food - 0.5); renderVitals(); }
+      if (sprintFoodTimer > 3.5) { sprintFoodTimer = 0; 消耗饱腹(0.5); }
     } else sprintFoodTimer = 0;
 
     // 日常消耗（很慢）
     foodTimer += dt;
-    if (foodTimer > 30 && food > 0) { foodTimer = 0; food = Math.max(0, food - 1); renderVitals(); }
+    if (foodTimer > 30 && (food > 0 || saturation > 0)) { foodTimer = 0; 消耗饱腹(1); }
 
-    // 吃饱回血：饥饿 ≥ 18 时每 4 秒回 1 点
+    // 回血：饥饿 ≥ 18 才回。饱食度满且有饱和度 → 0.5 秒/点快速回血；否则 4 秒/点慢速回血
     if (food >= REGEN_FOOD_MIN && hp < MAX_HP) {
+      var fast = food >= MAX_FOOD && saturation > 0;
       regenTimer += dt;
-      if (regenTimer >= REGEN_PERIOD) {
+      if (regenTimer >= (fast ? REGEN_FAST_PERIOD : REGEN_SLOW_PERIOD)) {
         regenTimer = 0;
         hp = Math.min(MAX_HP, hp + 1);
-        food = Math.max(0, food - REGEN_FOOD_COST);
+        if (fast) saturation = Math.max(0, saturation - REGEN_SAT_COST);
+        else food = Math.max(0, food - REGEN_FOOD_COST);
         renderVitals();
       }
     } else regenTimer = 0;
@@ -4203,6 +4220,7 @@
         hot: hotbarIndex,
         hp: Math.round(hp * 2) / 2,
         food: Math.round(food * 2) / 2,
+        sat: Math.round(saturation * 2) / 2,
         seedText: WORLD.seedText,
         skin: { mode: skin.mode, i: skin.i, data: skin.data },
         skinModel: skinModel,
@@ -4263,6 +4281,7 @@
       if (obj.ach && typeof obj.ach === 'object') achGot = obj.ach;
       if (typeof obj.hp === 'number' && obj.hp > 0) hp = Math.min(MAX_HP, obj.hp);
       if (typeof obj.food === 'number') food = Math.max(0, Math.min(MAX_FOOD, obj.food));
+      saturation = typeof obj.sat === 'number' ? Math.max(0, Math.min(food, obj.sat)) : food;
       if (obj.inv && obj.inv.length === INV_SIZE) {
         for (var i = 0; i < INV_SIZE; i++) {
           var v = obj.inv[i];
@@ -4299,7 +4318,7 @@
     P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5);
     P.vel.set(0, 0, 0);
     P.yaw = 0; P.pitch = 0;
-    hp = MAX_HP; food = MAX_FOOD; dead = false;
+    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; dead = false;
     armor.head = armor.chest = armor.legs = armor.feet = 0;
     starterKit();
     renderHotbar();
@@ -5475,8 +5494,11 @@
     },
     hurt: function (n) { damagePlayer(n === undefined ? 2 : n); },
     setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; regenTimer = 0; renderVitals(); },
-    setFood: function (v) { food = Math.max(0, Math.min(MAX_FOOD, v)); renderVitals(); },
+    setFood: function (v) { food = Math.max(0, Math.min(MAX_FOOD, v)); saturation = Math.min(saturation, food); renderVitals(); },
+    setSat: function (v) { saturation = Math.max(0, Math.min(MAX_FOOD, v)); renderVitals(); },
     vitals: function () { return [hp, food, dead]; },
+    sat: function () { return saturation; },
+    tickVitals: function (dt) { updateVitals(dt); return [hp, food, saturation]; },
     sleeping: function () { return !!睡觉动画; },
     seed: function () { return WORLD.seedText; },
     setSeed: function (t, regen) { applySeed(t, regen !== false); return WORLD.seedText; },
@@ -5669,6 +5691,7 @@
       if (typeof saved.tod === 'number' && saved.tod >= 0 && saved.tod < 1) tod = saved.tod;
       if (typeof saved.hp === 'number' && saved.hp > 0) hp = Math.min(MAX_HP, saved.hp);
       if (typeof saved.food === 'number') food = Math.min(MAX_FOOD, saved.food);
+      saturation = typeof saved.sat === 'number' ? Math.max(0, Math.min(food, saved.sat)) : food;
       if (saved.inv && saved.inv.length === INV_SIZE) {
         for (var i = 0; i < INV_SIZE; i++) {
           var v = saved.inv[i];
@@ -5688,7 +5711,7 @@
       世界种子('FESUI');
       edits.clear();
       starterKit();
-      hp = MAX_HP; food = MAX_FOOD; tod = 0.25; achGot = {}; dead = false;
+      hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; tod = 0.25; achGot = {}; dead = false;
       P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5); P.yaw = 0; P.pitch = 0;
     }
     chunks.forEach(function (c) { disposeChunk(c); });
