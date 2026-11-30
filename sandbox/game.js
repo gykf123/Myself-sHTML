@@ -4551,6 +4551,24 @@
     el.style.borderColor = on ? 'rgba(142,224,106,.45)' : 'rgba(255,160,120,.45)';
   }
 
+  /* 联机连接期间盖住单人存档世界：房间数据没到之前别让玩家看到自己的本地档 */
+  var 联机遮罩El = null;
+  function 联机遮罩(on, txt) {
+    if (!联机遮罩El) {
+      联机遮罩El = document.createElement('div');
+      联机遮罩El.id = 'netLoading';
+      联机遮罩El.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:#0b1710;color:#d8ecdc;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;font:15px/1.6 system-ui,sans-serif;text-align:center;padding:24px;';
+      联机遮罩El.innerHTML = '<div class="netSpin"></div><div class="netTip"></div>';
+      var st = document.createElement('style');
+      st.textContent = '.netSpin{width:36px;height:36px;border:4px solid rgba(255,255,255,.18);border-top-color:#7bd88f;border-radius:50%;animation:netspin .8s linear infinite}@keyframes netspin{to{transform:rotate(360deg)}}';
+      document.head.appendChild(st);
+      document.body.appendChild(联机遮罩El);
+    }
+    联机遮罩El.style.display = on ? 'flex' : 'none';
+    if (on) 联机遮罩El.querySelector('.netTip').textContent = txt || '正在连接房间…';
+    return !!on;
+  }
+
   function netSend(o) {
     if (NET.ws && NET.ws.readyState === 1) {
       try { NET.ws.send(JSON.stringify(o)); } catch (e) { }
@@ -4872,6 +4890,7 @@
           P.pos.z += (((NET.myId / 3) | 0) % 3 - 1) * 1.6;
           dropPlayerToGround();
         }
+        联机遮罩(false);   // 房间世界已就位，这时才让玩家看见
         break;
       case 'host':
         // 中继换了房主（原房主长时间没回来）
@@ -4970,6 +4989,7 @@
     NET.welcomed = false;
     NET.retry = 0;
     showTip('中继连不上，换下一个试试…');
+    联机遮罩(true, '中继连不上，正在换线…');
     netConnect(netRoomUrl(NET.chain[NET.chainIdx], NET.room), NET.myName, NET.host);
     return true;
   }
@@ -4978,6 +4998,7 @@
     NET.myName = NET.chain && NET.chainIdx > 0 ? NET.myName : name;
     NET.host = NET.chain && NET.chainIdx > 0 ? NET.host : !!asHost;
     netPill('连接中…', false);
+    联机遮罩(true, '正在连接房间…');
     try { NET.ws = new WebSocket(url); } catch (e) { showTip('连接失败：' + e.message); netLeave(true); return; }
     NET.ws.onopen = function () {
       NET.retry = 0;
@@ -5019,6 +5040,7 @@
       showTip(NET.mode === 'wan'
         ? '连不上中继：确认中继地址可访问（公网要用 wss://），房间码没写错'
         : '连不上房间：确认两台设备在同一个 Wi-Fi，或检查房主 IP');
+      联机遮罩(false);
     }, 6000);
     NET.ws.onclose = function () {
       // 握手都没完成（没收到 w）就掉线：当作这个中继不可用，试下一个
@@ -5052,6 +5074,7 @@
   }
 
   function netLeave(silent) {
+    联机遮罩(false);
     NET.on = false;
     NET.permanent = false;
     if (NET.connT) { clearInterval(NET.connT); NET.connT = null; }
@@ -5518,6 +5541,10 @@
     setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; regenTimer = 0; renderVitals(); },
     setFood: function (v) { food = Math.max(0, Math.min(MAX_FOOD, v)); saturation = Math.min(saturation, food); renderVitals(); },
     setSat: function (v) { saturation = Math.max(0, Math.min(MAX_FOOD, v)); renderVitals(); },
+    netLoading: function (on) {
+      if (on !== undefined) 联机遮罩(on);
+      return 联机遮罩El ? 联机遮罩El.style.display !== 'none' : false;
+    },
     respawnPoint: function () { return bedSpawn; },
     setRespawnPoint: function (x, y, z) {
       bedSpawn = (x === undefined || x === null) ? null : { x: x, y: y, z: z };
