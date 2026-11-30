@@ -96,7 +96,10 @@
   // MC 里这是皮肤自带属性，这里做成玩家可选，并随存档/联机一起同步。
   var skinModel = 'steve';
   // 视角：默认第一人称，按 V 切第三人称。纯本地显示设置，随存档保存，不进联机包。
+  // 视角三档：0 第一人称，1 第三人称背面，2 第三人称正面（V 键/眼睛键循环）
+  var viewMode = 0;
   var thirdPerson = false;
+  var frontView = false;
   var thirdDist = 4.2;
   var localAvatar = null;   // 第三人称下显示的自己的方块人
   // 联机时皮肤数据上限：128×128 高清皮肤 dataURL 常在 15~30KB，20KB 会误伤。
@@ -1042,6 +1045,11 @@
     var cp = Math.cos(P.pitch);
     return new THREE.Vector3(-Math.sin(P.yaw) * cp, Math.sin(P.pitch), -Math.cos(P.yaw) * cp);
   }
+  // 第三人称正面：镜头在脸前回看角色，挖矿/攻击要沿玩家背后方向，才是屏幕里看到的方向
+  function aimDir() {
+    var d = cameraDir();
+    return frontView ? d.multiplyScalar(-1) : d;
+  }
 
   /* ===================== 5. 输入 ===================== */
   var input = {
@@ -1478,7 +1486,7 @@
       : camera.position;
   }
   function currentHit() {
-    return raycast(aimOrigin(), cameraDir(), 6.5);
+    return raycast(aimOrigin(), aimDir(), 6.5);
   }
 
   function mineReset() {
@@ -1663,7 +1671,7 @@
 
   // 床沿视线方向铺开；正前放不下就反过来，至少别让玩家白拿一张床
   function 床朝向() {
-    var d = cameraDir();
+    var d = aimDir();
     if (Math.abs(d.z) >= Math.abs(d.x)) return { x: 0, z: d.z > 0 ? 1 : -1 };
     return { x: d.x > 0 ? 1 : -1, z: 0 };
   }
@@ -1828,7 +1836,7 @@
     }
     if (放哪个 === 20) {
       // 门：按视角决定门板沿 X 还是 Z，一次放上下两格
-      var d = cameraDir();
+      var d = aimDir();
       var 沿X = Math.abs(d.x) >= Math.abs(d.z);
       if (ty + 1 >= WH || getBlock(tx, ty + 1, tz) || 挡自己(tx, ty + 1, tz)) {
         showTip('门上方没地方放了'); return false;
@@ -2151,7 +2159,7 @@
   // 只找目标、不产生伤害：挖掘循环用它判断「这一下该打怪还是挖方块」
   function attackTarget() {
     var origin = aimOrigin();
-    var dir = cameraDir();
+    var dir = aimDir();
     var best = null, bestD = 1e9;
     for (var i = 0; i < mobs.length; i++) {
       var m = mobs[i];
@@ -2168,7 +2176,7 @@
   }
 
   function attack(silent) {
-    var dir = cameraDir();
+    var dir = aimDir();
     var best = attackTarget();
     pulseCrosshair();
     swing();
@@ -2755,29 +2763,31 @@
 
     if (thirdPerson && !睡觉动画) {
       var dir = cameraDir();
-      var back = new THREE.Vector3(-dir.x, 0, -dir.z);
-      if (back.lengthSq() < 1e-6) back.set(Math.sin(P.yaw), 0, Math.cos(P.yaw));
-      back.normalize();
+      var away = new THREE.Vector3(frontView ? dir.x : -dir.x, 0, frontView ? dir.z : -dir.z);
+      if (away.lengthSq() < 1e-6) away.set(Math.sin(P.yaw) * (frontView ? -1 : 1), 0,
+        Math.cos(P.yaw) * (frontView ? -1 : 1));
+      away.normalize();
       var dist = thirdDist;
-      // 背后贴墙就把镜头拉近，别穿到墙里
+      // 镜头贴墙就把距离拉近，别穿到墙里（正面模式也一样）
       for (var d = 0.6; d <= thirdDist; d += 0.4) {
-        var bx = P.pos.x + back.x * d;
+        var bx = P.pos.x + away.x * d;
         var by = P.pos.y + eyeNow - dir.y * d * 0.35;
-        var bz = P.pos.z + back.z * d;
+        var bz = P.pos.z + away.z * d;
         if (getBlock(Math.floor(bx), Math.floor(by), Math.floor(bz))) {
           dist = Math.max(0.8, d - 0.5);
           break;
         }
       }
       camera.position.set(
-        P.pos.x + back.x * dist,
+        P.pos.x + away.x * dist,
         P.pos.y + eyeNow + 0.35 - dir.y * dist * 0.35,
-        P.pos.z + back.z * dist
+        P.pos.z + away.z * dist
       );
+      if (frontView) camera.lookAt(P.pos.x, P.pos.y + eyeNow + 0.15, P.pos.z);
     } else {
       camera.position.set(P.pos.x, P.pos.y + eyeNow, P.pos.z);
     }
-    camera.rotation.set(P.pitch, P.yaw, bob);
+    if (!frontView || !thirdPerson || 睡觉动画) camera.rotation.set(P.pitch, P.yaw, bob);
   }
 
   /* ===================== 12. UI ===================== */
@@ -3986,6 +3996,7 @@
         skin: { mode: skin.mode, i: skin.i, data: skin.data },
         skinModel: skinModel,
         third: thirdPerson ? 1 : 0,
+        view: viewMode,
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
       };
@@ -4025,7 +4036,11 @@
       skinId = skin.i;
       // 角色模型随存档走：旧档没有这个字段，默认史蒂夫
       skinModel = (obj.skinModel === 'alex') ? 'alex' : 'steve';
-      thirdPerson = !!obj.third;
+      viewMode = (typeof obj.view === 'number') ? (obj.view % 3) : (obj.third ? 1 : 0);
+      thirdPerson = viewMode !== 0;
+      frontView = viewMode === 2;
+      var vb = document.getElementById('btnView');
+      if (vb) { vb.classList.toggle('on', thirdPerson); vb.classList.toggle('front', frontView); }
       setViewArmModel(skinModel);
       renderSkinModel();
       if (typeof obj.tod === 'number' && obj.tod >= 0 && obj.tod < 1) tod = obj.tod;
@@ -4150,15 +4165,28 @@
     }
   }
 
-  function toggleThirdPerson(force) {
-    thirdPerson = (force === undefined) ? !thirdPerson : !!force;
+  function setViewMode(m) {
+    viewMode = ((m % 3) + 3) % 3;
+    thirdPerson = viewMode !== 0;
+    frontView = viewMode === 2;
     if (thirdPerson) refreshLocalAvatar();
     // 触屏「视角」键和键盘 V 共用这一处状态，高亮永远一致
     var vb = document.getElementById('btnView');
-    if (vb) vb.classList.toggle('on', thirdPerson);
-    showTip(thirdPerson ? '第三人称视角 · 再按 V 或点视角键切回' : '第一人称视角 · 按 V 或点视角键切换');
+    if (vb) {
+      vb.classList.toggle('on', thirdPerson);
+      vb.classList.toggle('front', frontView);
+      vb.title = viewMode === 0 ? '第一人称 · 点切到背面' :
+        viewMode === 1 ? '第三人称背面 · 点切到正面' : '第三人称正面 · 点切回第一人称';
+    }
+    showTip(viewMode === 0 ? '第一人称视角' :
+      viewMode === 1 ? '第三人称 · 背面' : '第三人称 · 正面');
     saveDirty = true;
-    return thirdPerson;
+    return viewMode;
+  }
+  function toggleThirdPerson(force) {
+    // 老接口：true=背面，false=第一人称；无参数则三档循环
+    if (force !== undefined) return setViewMode(force ? 1 : 0);
+    return setViewMode(viewMode + 1);
   }
 
   function applySeed(text, regen) {
@@ -5285,9 +5313,17 @@
       if (v !== undefined) toggleThirdPerson(!!v);
       return thirdPerson;
     },
+    viewMode: function (v) {
+      if (v !== undefined) setViewMode(v);
+      return viewMode;
+    },
     aimOrigin: function () {
       var o = aimOrigin();
       return [o.x, o.y, o.z];
+    },
+    aimDir: function () {
+      var d = aimDir();
+      return [d.x, d.y, d.z];
     },
     // 调试/自动化：读当前皮肤某部件某面的中心像素 [r,g,b]。
     // part: head/body/armR/armL/legR/legL；face: 0..5 对应 +X -X +Y -Y +Z -Z
@@ -5305,7 +5341,8 @@
         pos: [camera.position.x, camera.position.y, camera.position.z],
         player: [P.pos.x, P.pos.y, P.pos.z],
         dist: Math.hypot(camera.position.x - P.pos.x, camera.position.z - P.pos.z),
-        armVisible: !!armPivot.visible
+        armVisible: !!armPivot.visible,
+        mode: viewMode, front: frontView
       };
     },
     localAvatar: function () {
