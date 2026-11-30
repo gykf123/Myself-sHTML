@@ -73,6 +73,57 @@
     29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 }
   };
 
+  // MC 原版武器/护甲。剑的 dmg 是相对徒手的额外伤害；护甲点数和原版一致。
+  // 材质：木/石/铁/金/钻石，护甲有头、胸、腿、靴四件。
+  var 武器材质 = [
+    { k: 'wood', n: '木', mat: 7, dmg: 1,   tier: 1, color: '#a07a45' },
+    { k: 'stone', n: '石', mat: 9, dmg: 1.5, tier: 2, color: '#999999' },
+    { k: 'iron', n: '铁', mat: 22, dmg: 2, tier: 3, color: '#d9d9d9' },
+    { k: 'gold', n: '金', mat: 26, dmg: 1,   tier: 2, color: '#e8c84f' },
+    { k: 'diamond', n: '钻石', mat: 23, dmg: 2.5, tier: 4, color: '#63d9d0' }
+  ];
+  var 护甲材质 = [
+    { k: 'leather', n: '皮革', mat: 55, pts: [1, 3, 2, 1], color: '#9a6b3f' },
+    { k: 'iron', n: '铁', mat: 22, pts: [2, 6, 5, 2], color: '#d9d9d9' },
+    { k: 'gold', n: '金', mat: 26, pts: [2, 6, 5, 2], color: '#e8c84f' },
+    { k: 'diamond', n: '钻石', mat: 23, pts: [3, 8, 6, 3], color: '#63d9d0' }
+  ];
+  var 护甲部位 = [
+    { s: 'head', n: '头盔' }, { s: 'chest', n: '胸甲' },
+    { s: 'legs', n: '护腿' }, { s: 'feet', n: '靴子' }
+  ];
+  var 材质颜色 = { wood: '#a07a45', stone: '#999999', iron: '#d9d9d9',
+    gold: '#e8c84f', diamond: '#63d9d0', leather: '#9a6b3f' };
+  var 剑ID = {}, 斧ID = {}, 护甲ID = {};
+  (function () {
+    var i, j, id = 30;
+    for (i = 0; i < 武器材质.length; i++) {
+      var w = 武器材质[i];
+      剑ID[w.k] = id;
+      ITEMS[id++] = { name: w.n + '剑', icon: 'sword_' + w.k, kind: 'weapon',
+        dmg: w.dmg, tier: w.tier, color: w.color };
+    }
+    for (i = 0; i < 武器材质.length; i++) {
+      var a = 武器材质[i];
+      if (a.k === 'iron') { 斧ID.iron = 28; continue; }   // 老铁斧保留原 ID
+      斧ID[a.k] = id;
+      ITEMS[id++] = { name: a.n + '斧', icon: 'axe_' + a.k, kind: 'tool',
+        tool: 'axe', speed: a.tier === 4 ? 8 : a.tier === 3 ? 6 : a.tier === 2 ? 4 : 2,
+        tier: a.tier, color: a.color };
+    }
+    for (i = 0; i < 护甲材质.length; i++) {
+      var m = 护甲材质[i];
+      护甲ID[m.k] = {};
+      for (j = 0; j < 护甲部位.length; j++) {
+        var part = 护甲部位[j];
+        护甲ID[m.k][part.s] = id;
+        ITEMS[id++] = { name: m.n + part.n, icon: 'armor_' + part.s + '_' + m.k,
+          kind: 'armor', slot: part.s, points: m.pts[j], color: m.color };
+      }
+    }
+    ITEMS[55] = { name: '皮革', icon: 'leather', kind: 'mat' };
+  })();
+
   // 邻面剔除：床/门是「非满方块」，只占格子的一部分，不能挡住相邻方块的整面。
   // 否则床旁边的草方块朝向床的那面会被整块砍掉，床板以上露出空洞（看着像方块消失）。
   function 邻面挡住(id) {
@@ -1125,15 +1176,57 @@
       g.beginPath(); g.moveTo(24, 8); g.lineTo(38, 23); g.lineTo(24, 40); g.lineTo(10, 23); g.closePath(); g.fill();
       g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(18, 15, 6, 9); return;
     }
+    // 剑：斜放的柄 + 护手 + 材质色长刃
+    if (kind.indexOf('sword_') === 0) {
+      var sc = 材质颜色[kind.slice(6)] || '#ccc';
+      g.save(); g.translate(24, 24); g.rotate(-0.72);
+      g.fillStyle = '#7a5730'; g.fillRect(-2.5, 4, 5, 18);
+      g.fillStyle = '#8d6235'; g.fillRect(-10, 3, 20, 4);
+      g.fillStyle = sc; g.fillRect(-4, -19, 8, 22);
+      g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(-4, -19, 2, 22);
+      g.restore(); return;
+    }
+    // 斧：柄 + 材质色斧刃（原铁斧 icon 仍走上面的 tool_axe）
+    if (kind.indexOf('axe_') === 0) {
+      var ac = 材质颜色[kind.slice(4)] || '#ccc';
+      g.fillStyle = '#7a5730'; g.save(); g.translate(24, 24); g.rotate(-0.65);
+      g.fillRect(-2.5, -14, 5, 30); g.restore();
+      g.fillStyle = ac;
+      g.beginPath(); g.moveTo(13, 9); g.lineTo(36, 7); g.lineTo(38, 19); g.lineTo(20, 22); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(20, 9, 12, 3); return;
+    }
+    // 护甲四件套：头盔/胸甲/护腿/靴子，用材质色画剪影
+    if (kind.indexOf('armor_') === 0) {
+      var bits = kind.split('_'), slot = bits[1], mc = 材质颜色[bits[2]] || '#ccc';
+      g.fillStyle = mc;
+      if (slot === 'head') {
+        g.fillRect(11, 12, 26, 18); g.fillRect(9, 18, 30, 8);
+        g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(16, 21, 16, 7);
+      } else if (slot === 'chest') {
+        g.beginPath(); g.moveTo(11, 12); g.lineTo(19, 9); g.lineTo(29, 9); g.lineTo(37, 12);
+        g.lineTo(34, 38); g.lineTo(14, 38); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(22, 12, 4, 24);
+      } else if (slot === 'legs') {
+        g.fillRect(12, 8, 24, 32); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(22, 8, 4, 32);
+      } else {
+        g.fillRect(10, 18, 13, 20); g.fillRect(25, 18, 13, 20); g.fillRect(10, 34, 28, 6);
+      }
+      g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(12, 11, 5, 5); return;
+    }
+    if (kind === 'leather') {
+      g.fillStyle = '#9a6b3f'; g.fillRect(9, 11, 30, 27);
+      g.fillStyle = '#7d532b'; g.fillRect(9, 11, 30, 4); g.fillRect(9, 34, 30, 4); return;
+    }
     g.fillStyle = '#bbb'; g.fillRect(12, 12, 24, 24);
   }
   // 物品号 → 图标样式。物品号优先：16 是木棍不是床，19 是苹果不是床头。
   function itemIconKind(id) {
     if (!ITEMS[id]) return '';
-    return ITEMS[id].kind === 'tool'
-      ? (id === 25 ? 'tool_diamond' : id === 18 ? 'tool_stone' : id === 17 ? 'tool_wood'
-        : id === 28 ? 'tool_axe' : 'tool_iron')
-      : ITEMS[id].icon;
+    if (ITEMS[id].kind === 'tool' && ITEMS[id].icon.indexOf('axe_') !== 0) {
+      return id === 25 ? 'tool_diamond' : id === 18 || id === 36 ? 'tool_stone'
+        : id === 17 || id === 35 ? 'tool_wood' : 'tool_iron';
+    }
+    return ITEMS[id].icon;
   }
   function iconURL(id) {
     if (iconCache[id]) return iconCache[id];
@@ -1393,6 +1486,7 @@
         return;
       }
       if (e.code === 'KeyE') { document.getElementById('btnBag').click(); return; }
+      if (e.code === 'KeyR' && !e.repeat) { toggleArmor(); return; }
       if (e.code === 'KeyF' && !e.repeat) { toggleFly(); return; }
       if (e.code === 'KeyV' && !e.repeat) { toggleThirdPerson(); return; }
       if (e.code === 'Space') { input.jump = true; e.preventDefault(); return; }
@@ -2175,6 +2269,11 @@
     return best;
   }
 
+  function weaponDamage() {
+    var d = ITEMS[selectedId()];
+    return (d && d.dmg) || 1;
+  }
+
   function attack(silent) {
     var dir = aimDir();
     var best = attackTarget();
@@ -2192,7 +2291,7 @@
       netSend({ t: 'hit', m: best.nid });
       return;
     }
-    best.hp--;
+    best.hp -= weaponDamage();
     best.hurt = 0.28;
     best.vy = 5.2;
     best.dx = dir.x * 6;
@@ -2204,6 +2303,7 @@
     if (best.hp <= 0) {
       spawnParticles(best.pos.x, best.pos.y + 0.4, best.pos.z, best.kind === 'cave' ? '#a98be0' : '#76cf4f', 16);
       addItem(best.drop || 20, 1);
+      if (Math.random() < 0.65) { addItem(55, 1); showTip('掉落：皮革'); }
       killCount++;
       renderHotbar();
       showTip('掉落：' + itemName(best.drop || 20));
@@ -2420,10 +2520,51 @@
     dmgEl._t = setTimeout(function () { dmgEl.style.opacity = 0; }, big ? 700 : 130);
   }
 
+  // 护甲：按 R 装备选中的护甲（再按一次空手卸下）。防御点数按 MC 原版四件套数值。
+  var armor = { head: 0, chest: 0, legs: 0, feet: 0 };
+  function armorPoints() {
+    var p = 0;
+    for (var k in armor) {
+      var d = ITEMS[armor[k]];
+      if (d && d.kind === 'armor') p += d.points || 0;
+    }
+    return p;
+  }
+  function 护甲减伤() {
+    // MC 简化版：每点护甲 4%，上限 80%；钻石护甲额外韧性按件数减免
+    var tough = 0;
+    for (var k in armor) {
+      var d = ITEMS[armor[k]];
+      if (d && d.icon && d.icon.indexOf('diamond') > 0) tough++;
+    }
+    return Math.min(0.8, armorPoints() * 0.04 + tough * 0.02);
+  }
+  function toggleArmor(id) {
+    if (id === undefined) id = selectedId();
+    var d = ITEMS[id], slot = d && d.kind === 'armor' ? d.slot : '';
+    if (!slot) {
+      var any = false;
+      for (var k in armor) if (armor[k]) { addItem(armor[k], 1); armor[k] = 0; any = true; }
+      if (!any) { showTip('选中头盔/胸甲/护腿/靴子后按 R 装备'); return; }
+      showTip('已卸下全部护甲');
+    } else {
+      var old = armor[slot];
+      if (!takeItems(id, 1)) { showTip('材料不够'); return; }
+      armor[slot] = id;
+      if (old) addItem(old, 1);
+      showTip('已装备：' + itemName(id) + '（护甲 ' + armorPoints() + '）');
+      sfx(660, 0.07, 'triangle', 0.07);
+    }
+    saveDirty = true;
+    renderHotbar();
+    if (!bagEl.classList.contains('hide')) renderBag();
+    renderVitals();
+  }
+
   function damagePlayer(n, kx, kz) {
     if (dead || n <= 0) return;
     if (hurtTimer > 0) return;
-    hp = Math.max(0, hp - n);
+    hp = Math.max(0, hp - n * (1 - 护甲减伤()));
     hurtTimer = 0.5;
     // 扣血会打断「吃饱回血」的计时，原版被打断一次就要重新数 4 秒
     regenTimer = 0;
@@ -2977,6 +3118,20 @@
     var h2 = '';
     for (var j = 0; j < HOTBAR_SIZE; j++) h2 += bagSlotHTML(inv[j], j, true);
     bagHotEl.innerHTML = h2;
+    renderArmorRow();
+  }
+
+  function renderArmorRow() {
+    var el = document.getElementById('armorRow');
+    if (!el) return;
+    var h = '', labels = ['头', '胸', '腿', '足'], keys = ['head', 'chest', 'legs', 'feet'];
+    for (var i = 0; i < keys.length; i++) {
+      var id = armor[keys[i]];
+      h += '<div class="armor-slot" title="' + labels[i] + '：' +
+        (id ? itemName(id) : '空') + '">' +
+        (id ? '<img src="' + iconURL(id) + '">' : labels[i]) + '</div>';
+    }
+    el.innerHTML = h;
   }
 
   // 点格子：拿起 → 放下 / 交换；点空白处把手上那叠放回背包
@@ -3068,6 +3223,36 @@
     { out: [29, 1], shape: ['XX', 'XX'], key: { X: 7 }, desc: '木门' }
   ];
   // 背包里的合成是 2×2，工作台才是 3×3，两边各自保存摆法
+  // MC 原版武器/护甲配方：剑是「刃刃柄」，斧是 2×2 加柄，护甲按原版剪裁。
+  (function () {
+    var i, j, w, m, part, extras = [], gridExtras = [];
+    for (i = 0; i < 武器材质.length; i++) {
+      w = 武器材质[i];
+      gridExtras.push({ out: [剑ID[w.k], 1], shape: ['X', 'X', 'S'],
+        key: { X: w.mat, S: 16 }, desc: w.n + '剑：比徒手更快解决生物' });
+      gridExtras.push({ out: [斧ID[w.k], 1], shape: ['XX', 'XS', ' S'],
+        key: { X: w.mat, S: 16 }, desc: w.n + '斧：砍树更快，也能打怪' });
+      extras.push({ out: [剑ID[w.k], 1], need: [[w.mat, 2], [16, 1]], desc: w.n + '剑' });
+      extras.push({ out: [斧ID[w.k], 1], need: [[w.mat, 3], [16, 2]], desc: w.n + '斧' });
+    }
+    var 护甲形状 = [
+      ['XXX', 'X X'], ['X X', 'XXX', 'XXX'], ['XXX', 'X X', 'X X'], ['X X', 'X X']
+    ];
+    for (i = 0; i < 护甲材质.length; i++) {
+      m = 护甲材质[i];
+      for (j = 0; j < 护甲部位.length; j++) {
+        part = 护甲部位[j];
+        gridExtras.push({ out: [护甲ID[m.k][part.s], 1], shape: 护甲形状[j],
+          key: { X: m.mat }, desc: m.n + part.n });
+        extras.push({ out: [护甲ID[m.k][part.s], 1],
+          need: [[m.mat, part.s === 'chest' ? 8 : part.s === 'head' ? 5 : part.s === 'legs' ? 7 : 4]],
+          desc: m.n + part.n });
+      }
+    }
+    RECIPES.push.apply(RECIPES, extras);
+    GRID_RECIPES.push.apply(GRID_RECIPES, gridExtras);
+  })();
+
   var craftGrid = [null, null, null, null, null, null, null, null, null];
   var bagCraftGrid = [null, null, null, null];
   // 合成界面里选中的材料格：合成面板盖住了背包，必须也能在里面挑材料
@@ -3252,7 +3437,8 @@
   function updateStats(fps) {
     statsEl.textContent = 'FPS ' + fps.toFixed(0) + '  ' + clockText() +
       '  X ' + P.pos.x.toFixed(1) + '  Y ' + P.pos.y.toFixed(1) + '  Z ' + P.pos.z.toFixed(1) +
-      (P.fly ? '  ✈' : '') + (sprinting ? '  ⚡' : '') + (input.sneak && !P.fly ? '  潜行' : '');
+      (P.fly ? '  ✈' : '') + (sprinting ? '  ⚡' : '') + (input.sneak && !P.fly ? '  潜行' : '') +
+      (armorPoints() ? '  护甲 ' + armorPoints() : '');
   }
 
   function showTip(text) {
@@ -3997,6 +4183,7 @@
         skinModel: skinModel,
         third: thirdPerson ? 1 : 0,
         view: viewMode,
+        armor: { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet },
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
       };
@@ -4039,6 +4226,10 @@
       viewMode = (typeof obj.view === 'number') ? (obj.view % 3) : (obj.third ? 1 : 0);
       thirdPerson = viewMode !== 0;
       frontView = viewMode === 2;
+      if (obj.armor) {
+        armor.head = obj.armor.head || 0; armor.chest = obj.armor.chest || 0;
+        armor.legs = obj.armor.legs || 0; armor.feet = obj.armor.feet || 0;
+      }
       var vb = document.getElementById('btnView');
       if (vb) { vb.classList.toggle('on', thirdPerson); vb.classList.toggle('front', frontView); }
       setViewArmModel(skinModel);
@@ -4084,6 +4275,7 @@
     P.vel.set(0, 0, 0);
     P.yaw = 0; P.pitch = 0;
     hp = MAX_HP; food = MAX_FOOD; dead = false;
+    armor.head = armor.chest = armor.legs = armor.feet = 0;
     starterKit();
     renderHotbar();
     renderVitals();
@@ -5136,6 +5328,10 @@
     getBlock: getBlock,
     setBlock: setBlock,
     collides: function (x, y, z) { return boxCollides(x, y, z, HALF, PHEIGHT); },
+    itemName: function (id) { return itemName(id); },
+    selectSlot: function (i) { selectHotbar(i); },
+    icon: function (id) { return iconURL(id); },
+    hp: function () { return hp; },
     select: function (id) {
       // 走和玩家点击热键栏完全一样的路径：这样手持名称提示（hotname）、
       // 切格冷却、抬手动作都会一起更新，调试时看到的才是真实交互结果。
@@ -5272,11 +5468,13 @@
       if (typeof id === 'number' && id > 0) {
         if (g[i]) gridTake(i, g);
         addItem(id, 1);
-        for (var s = 0; s < 9; s++) {
-          if (inv[s] && inv[s].id === id) { selectHotbar(s); craftPick = s; break; }
-        }
+        if (!takeItems(id, 1)) return null;
+        g[i] = { id: id, n: 1 };
+        craftPick = -1;
+        renderCraftGrid();
+      } else {
+        gridPut(i, g);
       }
-      gridPut(i, g);
       var r = gridRecipe(g, cols);
       return r ? r.out.slice() : null;
     },
@@ -5317,6 +5515,13 @@
       if (v !== undefined) setViewMode(v);
       return viewMode;
     },
+    armor: function () {
+      return { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet,
+        points: armorPoints(), reduce: 护甲减伤() };
+    },
+    equip: function (id) { toggleArmor(id); return window.__mc.armor(); },
+    weaponDamage: function () { return weaponDamage(); },
+    hurt: function (n) { damagePlayer(n); return { hp: hp, armor: armorPoints() }; },
     aimOrigin: function () {
       var o = aimOrigin();
       return [o.x, o.y, o.z];
