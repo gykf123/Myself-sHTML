@@ -45,8 +45,11 @@ SUPABASE_ANON = os.environ.get("SUPABASE_ANON", "sb_publishable_j4rpi2ejPTMGxo79
     "单连接消息上限每分钟": 1800,
     "单条消息字节上限": 64 * 1024,
     "永久房间码": "SHARE1",        # 官方共享世界：常驻、对外公开、改动落盘
-    "永久世界存档": os.environ.get("SHARE_WORLD_FILE", "share_world.json"),
-    "落盘间隔秒": 5,
+    # 相对路径会跟着启动目录变，发布环境里很容易写进临时盘，重启就没了。
+    # 默认用脚本所在目录的绝对路径，支持环境变量覆盖；写不进去再退到用户目录。
+    "永久世界存档": os.environ.get("SHARE_WORLD_FILE") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "share_world.json"),
+    "落盘间隔秒": 1,
 }
 永久世界默认种子 = "town"
 
@@ -61,38 +64,72 @@ def 标记落盘(房间=None):
     落盘脏 = True
 
 
+def 存档路径():
+    """优先配置路径，写不了就退到用户目录，至少别因为只读盘丢档"""
+    p = 配置["永久世界存档"]
+    d = os.path.dirname(os.path.abspath(p)) or "."
+    try:
+        os.makedirs(d, exist_ok=True)
+        if os.access(d, os.W_OK):
+            return p
+    except Exception:
+        pass
+    兜底 = os.path.join(os.path.expanduser("~"), ".workbuddy_share_world.json")
+    try:
+        os.makedirs(os.path.dirname(兜底), exist_ok=True)
+    except Exception:
+        pass
+    return 兜底
+
+
 def 存永久世界():
-    """把永久世界的种子和方块改动写到磁盘，重启不丢"""
+    """把永久世界的种子和方块改动写到磁盘，重启不丢；同目录临时文件 + 原子替换"""
     global 落盘脏
     房间 = 房间表.get(配置["永久房间码"])
     if 房间 is None:
         return
     数据 = {"seed": 房间.get("seed") or "", "edits": 房间.get("edits") or {}}
+    p = 存档路径()
+    tmp = p + ".tmp"
     try:
-        with open(配置["永久世界存档"], "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(数据, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+        # 留一份上一版，写坏了或误清空还能救回来
+        try:
+            with open(p + ".bak", "w", encoding="utf-8") as b:
+                json.dump(数据, b, ensure_ascii=False)
+        except Exception:
+            pass
         落盘脏 = False
     except Exception as e:
-        print("[落盘失败]", e)
+        print("[落盘失败]", p, e)
 
 
 def 载永久世界():
-    """启动时把上次的永久世界读回来"""
+    """启动时把上次的永久世界读回来；主文件没了就读备份"""
     房间 = 取房间(配置["永久房间码"])
     if 房间 is None:
         return
-    try:
-        with open(配置["永久世界存档"], "r", encoding="utf-8") as f:
-            数据 = json.load(f)
-        房间["seed"] = 数据.get("seed") or 房间["seed"]
-        if 数据.get("seed"):
-            房间["seed_locked"] = True
-        房间["edits"] = {str(k): int(v) for k, v in (数据.get("edits") or {}).items()}
-        print("[永久世界] 已载入 %d 处改动" % len(房间["edits"]))
-    except FileNotFoundError:
-        pass
-    except Exception as e:
-        print("[永久世界载入失败]", e)
+    candidates = [配置["永久世界存档"], 配置["永久世界存档"] + ".bak", 存档路径()]
+    for p in candidates:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                数据 = json.load(f)
+            if not 数据.get("seed") and not 数据.get("edits"):
+                continue
+            房间["seed"] = 数据.get("seed") or 房间["seed"]
+            if 数据.get("seed"):
+                房间["seed_locked"] = True
+            房间["edits"] = {str(k): int(v) for k, v in (数据.get("edits") or {}).items()}
+            print("[永久世界] 已载入 %d 处改动（%s）" % (len(房间["edits"]), p))
+            return
+        except FileNotFoundError:
+            continue
+        except Exception as e:
+            print("[永久世界载入失败]", p, e)
 
 
 async def 落盘任务(app):
