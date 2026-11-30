@@ -93,7 +93,7 @@
     { s: 'legs', n: '护腿' }, { s: 'feet', n: '靴子' }
   ];
   var 材质颜色 = { wood: '#a07a45', stone: '#999999', iron: '#d9d9d9',
-    gold: '#e8c84f', diamond: '#63d9d0', leather: '#9a6b3f' };
+    gold: '#e8c84f', diamond: '#63d9d0', leather: '#9a6b3f', chain: '#9a9a9a' };
   var 剑ID = {}, 斧ID = {}, 护甲ID = {};
   (function () {
     var i, j, id = 30;
@@ -122,6 +122,16 @@
       }
     }
     ITEMS[55] = { name: '皮革', icon: 'leather', kind: 'mat' };
+    ITEMS[56] = { name: '锁链', icon: 'chain', kind: 'mat' };
+    // 链甲在原版不能合成，靠生物掉落锁链后按四件套造型制作
+    护甲ID.chain = {};
+    var chainPts = [2, 5, 4, 1], id2 = 60;
+    for (j = 0; j < 护甲部位.length; j++) {
+      var cp = 护甲部位[j];
+      护甲ID.chain[cp.s] = id2;
+      ITEMS[id2++] = { name: '链甲' + cp.n, icon: 'armor_' + cp.s + '_chain',
+        kind: 'armor', slot: cp.s, points: chainPts[j], color: '#9a9a9a' };
+    }
   })();
 
   // 邻面剔除：床/门是「非满方块」，只占格子的一部分，不能挡住相邻方块的整面。
@@ -1212,6 +1222,12 @@
         g.fillRect(10, 18, 13, 20); g.fillRect(25, 18, 13, 20); g.fillRect(10, 34, 28, 6);
       }
       g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(12, 11, 5, 5); return;
+    }
+    if (kind === 'chain') {
+      g.strokeStyle = '#9a9a9a'; g.lineWidth = 5;
+      g.beginPath(); g.arc(18, 18, 7, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(30, 24, 7, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(18, 33, 7, 0, Math.PI * 2); g.stroke(); return;
     }
     if (kind === 'leather') {
       g.fillStyle = '#9a6b3f'; g.fillRect(9, 11, 30, 27);
@@ -2304,6 +2320,7 @@
       spawnParticles(best.pos.x, best.pos.y + 0.4, best.pos.z, best.kind === 'cave' ? '#a98be0' : '#76cf4f', 16);
       addItem(best.drop || 20, 1);
       if (Math.random() < 0.65) { addItem(55, 1); showTip('掉落：皮革'); }
+      if (Math.random() < 0.4) { addItem(56, 1); showTip('掉落：锁链'); }
       killCount++;
       renderHotbar();
       showTip('掉落：' + itemName(best.drop || 20));
@@ -3248,6 +3265,14 @@
           need: [[m.mat, part.s === 'chest' ? 8 : part.s === 'head' ? 5 : part.s === 'legs' ? 7 : 4]],
           desc: m.n + part.n });
       }
+    }
+    for (j = 0; j < 护甲部位.length; j++) {
+      part = 护甲部位[j];
+      gridExtras.push({ out: [护甲ID.chain[part.s], 1], shape: 护甲形状[j],
+        key: { X: 56 }, desc: '链甲' + part.n });
+      extras.push({ out: [护甲ID.chain[part.s], 1],
+        need: [[56, part.s === 'chest' ? 8 : part.s === 'head' ? 5 : part.s === 'legs' ? 7 : 4]],
+        desc: '链甲' + part.n });
     }
     RECIPES.push.apply(RECIPES, extras);
     GRID_RECIPES.push.apply(GRID_RECIPES, gridExtras);
