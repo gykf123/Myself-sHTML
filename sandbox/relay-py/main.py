@@ -202,6 +202,11 @@ def 规范背包(数据):
         a = 数据["armor"]
         干净["armor"] = {k: max(0, min(9999, int(a[k]))) for k in ("head", "chest", "legs", "feet")
                          if isinstance(a.get(k), (int, float))}
+    ad = 数据.get("armorDur")
+    if isinstance(ad, dict):
+        干净["armorDur"] = {k: max(0, min(9999, round(float(ad[k]), 2)))
+                             for k in ("head", "chest", "legs", "feet")
+                             if isinstance(ad.get(k), (int, float))}
     bs = 数据.get("bedSpawn")
     if isinstance(bs, dict) and all(isinstance(bs.get(k), (int, float)) for k in ("x", "y", "z")):
         干净["bedSpawn"] = {"x": int(bs["x"]), "y": int(bs["y"]), "z": int(bs["z"])}

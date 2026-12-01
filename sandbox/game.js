@@ -2553,6 +2553,21 @@
 
   // 护甲：按 R 装备选中的护甲（再按一次空手卸下）。防御点数按 MC 原版四件套数值。
   var armor = { head: 0, chest: 0, legs: 0, feet: 0 };
+  var armorDur = { head: 0, chest: 0, legs: 0, feet: 0 };
+  // MC 原版护甲会被打坏：按材质给耐久基数，胸甲/护腿更耐用，耐久耗尽自动卸下
+  var 护甲耐久基数 = { leather: 30, chain: 60, iron: 80, gold: 40, diamond: 120 };
+  var 部位耐久系数 = { head: 1, chest: 1.5, legs: 1.4, feet: 1 };
+  function armorMax(id) {
+    var d = ITEMS[id];
+    if (!d || d.kind !== 'armor') return 0;
+    var parts = (d.icon || '').split('_');
+    var mat = parts[parts.length - 1];
+    return Math.round((护甲耐久基数[mat] || 30) * (部位耐久系数[d.slot] || 1));
+  }
+  function 恢复护甲耐久(d) {
+    for (var k in armorDur) armorDur[k] = (d && typeof d[k] === 'number') ? Math.max(0, d[k]) : armorMax(armor[k]);
+  }
+  function 清空护甲耐久() { for (var k in armorDur) armorDur[k] = 0; }
   function armorPoints() {
     var p = 0;
     for (var k in armor) {
@@ -2575,13 +2590,14 @@
     var d = ITEMS[id], slot = d && d.kind === 'armor' ? d.slot : '';
     if (!slot) {
       var any = false;
-      for (var k in armor) if (armor[k]) { addItem(armor[k], 1); armor[k] = 0; any = true; }
+      for (var k in armor) if (armor[k]) { addItem(armor[k], 1); armor[k] = 0; armorDur[k] = 0; any = true; }
       if (!any) { showTip('选中头盔/胸甲/护腿/靴子后按 R 装备'); return; }
       showTip('已卸下全部护甲');
     } else {
       var old = armor[slot];
       if (!takeItems(id, 1)) { showTip('材料不够'); return; }
       armor[slot] = id;
+      armorDur[slot] = armorMax(id);
       if (old) addItem(old, 1);
       showTip('已装备：' + itemName(id) + '（护甲 ' + armorPoints() + '）');
       sfx(660, 0.07, 'triangle', 0.07);
@@ -2595,7 +2611,26 @@
   function damagePlayer(n, kx, kz) {
     if (dead || n <= 0) return;
     if (hurtTimer > 0) return;
-    hp = Math.max(0, hp - n * (1 - 护甲减伤()));
+    var reduce = 护甲减伤();
+    var 实扣 = n * (1 - reduce);
+    hp = Math.max(0, hp - 实扣);
+    // 护甲实打实磨损：这次伤害按各部位护甲点数分摊到耐久上，耗尽自动卸下
+    var pts = armorPoints();
+    if (pts > 0) {
+      var 坏了 = false;
+      for (var ak in armor) {
+        var ad = ITEMS[armor[ak]];
+        if (!ad || ad.kind !== 'armor') continue;
+        armorDur[ak] -= n * ((ad.points || 0) / pts);
+        if (armorDur[ak] <= 0) {
+          addItem(armor[ak], 1);
+          showTip(itemName(armor[ak]) + '耐久耗尽，已卸下');
+          armor[ak] = 0; armorDur[ak] = 0; 坏了 = true;
+        }
+      }
+      if (reduce > 0) showTip('护甲抵挡 ' + (Math.round((n - 实扣) * 10) / 10) + ' 点伤害');
+      if (坏了 || reduce > 0) renderArmorRow();
+    }
     hurtTimer = 0.5;
     // 扣血会打断「吃饱回血」的计时，原版被打断一次就要重新数 4 秒
     regenTimer = 0;
@@ -3181,9 +3216,10 @@
     var h = '', labels = ['头', '胸', '腿', '足'], keys = ['head', 'chest', 'legs', 'feet'];
     for (var i = 0; i < keys.length; i++) {
       var id = armor[keys[i]];
+      var dur = Math.ceil(armorDur[keys[i]]);
       h += '<div class="armor-slot" title="' + labels[i] + '：' +
-        (id ? itemName(id) : '空') + '">' +
-        (id ? '<img src="' + iconURL(id) + '">' : labels[i]) + '</div>';
+        (id ? itemName(id) + ' 耐久 ' + dur + '/' + armorMax(id) : '空') + '">' +
+        (id ? '<img src="' + iconURL(id) + '"><span class="adur">' + dur + '</span>' : labels[i]) + '</div>';
     }
     el.innerHTML = h;
   }
@@ -4230,6 +4266,7 @@
     data.food = Math.round(food * 2) / 2;
     data.sat = Math.round(saturation * 2) / 2;
     data.armor = { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet };
+    data.armorDur = { head: armorDur.head, chest: armorDur.chest, legs: armorDur.legs, feet: armorDur.feet };
     data.bedSpawn = bedSpawn;
     return data;
   }
@@ -4249,10 +4286,11 @@
       if (d.armor) {
         armor.head = d.armor.head || 0; armor.chest = d.armor.chest || 0;
         armor.legs = d.armor.legs || 0; armor.feet = d.armor.feet || 0;
+        恢复护甲耐久(d.armorDur);
       }
       bedSpawn = d.bedSpawn && typeof d.bedSpawn.x === 'number' ? d.bedSpawn : null;
       renderHotbar(); renderBag(); renderVitals(); updateHeld();
-      if (typeof updateArmorUI === 'function') updateArmorUI();
+      renderArmorRow();
       saveDirty = false;   // 服务器来的背包就是最新，别再当本地改动回传
       return true;
     } finally { 应用背包中 = false; }
@@ -4292,6 +4330,7 @@
         third: thirdPerson ? 1 : 0,
         view: viewMode,
         armor: { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet },
+        armorDur: { head: armorDur.head, chest: armorDur.chest, legs: armorDur.legs, feet: armorDur.feet },
         bedSpawn: bedSpawn,
         tod: Math.round(tod * 10000) / 10000,
         ach: achGot
@@ -4338,6 +4377,7 @@
       if (obj.armor) {
         armor.head = obj.armor.head || 0; armor.chest = obj.armor.chest || 0;
         armor.legs = obj.armor.legs || 0; armor.feet = obj.armor.feet || 0;
+        恢复护甲耐久(obj.armorDur);
       }
       var vb = document.getElementById('btnView');
       if (vb) { vb.classList.toggle('on', thirdPerson); vb.classList.toggle('front', frontView); }
@@ -4385,7 +4425,7 @@
     P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5);
     P.vel.set(0, 0, 0);
     P.yaw = 0; P.pitch = 0;
-    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; bedSpawn = null; dead = false;
+    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; bedSpawn = null; 清空护甲耐久(); dead = false;
     armor.head = armor.chest = armor.legs = armor.feet = 0;
     starterKit();
     renderHotbar();
@@ -5686,9 +5726,11 @@
     },
     armor: function () {
       return { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet,
-        points: armorPoints(), reduce: 护甲减伤() };
+        points: armorPoints(), reduce: 护甲减伤(),
+        dur: { head: armorDur.head, chest: armorDur.chest, legs: armorDur.legs, feet: armorDur.feet } };
     },
     equip: function (id) { toggleArmor(id); return window.__mc.armor(); },
+    setArmorDur: function (k, v) { armorDur[k] = v; return armorDur[k]; },
     weaponDamage: function () { return weaponDamage(); },
     hurt: function (n) { damagePlayer(n); return { hp: hp, armor: armorPoints() }; },
     aimOrigin: function () {
@@ -5834,7 +5876,7 @@
       世界种子('FESUI');
       edits.clear();
       starterKit();
-      hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; bedSpawn = null; tod = 0.25; achGot = {}; dead = false;
+      hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD; bedSpawn = null; 清空护甲耐久(); tod = 0.25; achGot = {}; dead = false;
       P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5); P.yaw = 0; P.pitch = 0;
     }
     chunks.forEach(function (c) { disposeChunk(c); });
