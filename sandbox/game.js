@@ -799,11 +799,11 @@
   scene.add(camera);
   var armPivot = new THREE.Group();
   var sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.34),
-    new THREE.MeshLambertMaterial({ color: 0x3b6bb5 }));
+    new THREE.MeshLambertMaterial({ color: 0x2a8f89 }));
   sleeve.position.z = -0.05;
   // 第一人称袖套层：MC 里导入皮肤后手臂顶面也会显示第二层，默认隐藏
   var sleeveOver = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.225, 0.3825),
-    new THREE.MeshLambertMaterial({ color: 0x3b6bb5 }));
+    new THREE.MeshLambertMaterial({ color: 0x2a8f89 }));
   sleeveOver.position.z = -0.05;
   sleeveOver.visible = false;
   var hand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.19, 0.26),
@@ -827,10 +827,7 @@
     if (!sleeve) return;
     // 贴图模式下 material 是数组，数组里的纹理由皮肤缓存统一释放
     if (sleeve.material && sleeve.material.isMaterial) disposeMat(sleeve.material);
-    // 第一人称手臂固定用 MC 原版蓝袖：颜色皮肤里的青竹色会让袖子像一张床的单子，
-    // 手臂又天生是长条形，拿着苹果时看起来就成了"手里躺着一张床"。
-    // 第三人称方块人仍按玩家选的颜色显示，导入 PNG 皮肤时走 applySleeveSkin 贴图分支。
-    sleeve.material = new THREE.MeshLambertMaterial({ color: 0x3b6bb5 });
+    sleeve.material = new THREE.MeshLambertMaterial({ color: hex });
     if (sleeveOver) sleeveOver.visible = false;
     if (hand) {
       if (hand.material && hand.material.isMaterial) disposeMat(hand.material);
