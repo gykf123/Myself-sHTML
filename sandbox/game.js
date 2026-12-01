@@ -4220,9 +4220,54 @@
     try { return JSON.parse(localStorage.getItem(SLOT_META_KEY) || '{}') || {}; } catch (e) { return {}; }
   }
 
+  /* 共享背包：永久世界按 supabase 账号存服务器，跟昵称/设备无关。
+     序列化格式和存档 inv 一致：[id,n] / 0，加生命饥饿护甲和床重生点。 */
+  function 背包数据() {
+    var data = { inv: [] };
+    for (var i = 0; i < INV_SIZE; i++) data.inv.push(inv[i] ? [inv[i].id, inv[i].n] : 0);
+    data.hot = hotbarIndex;
+    data.hp = Math.round(hp * 2) / 2;
+    data.food = Math.round(food * 2) / 2;
+    data.sat = Math.round(saturation * 2) / 2;
+    data.armor = { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet };
+    data.bedSpawn = bedSpawn;
+    return data;
+  }
+  var 应用背包中 = false;   // 防止服务器回传触发再次上报的回声循环
+  function 应用背包数据(d) {
+    if (!d || !d.inv || d.inv.length !== INV_SIZE) return false;
+    应用背包中 = true;
+    try {
+      for (var i = 0; i < INV_SIZE; i++) {
+        var v = d.inv[i];
+        inv[i] = (v && v[0] && v[1] > 0) ? { id: v[0], n: Math.min(STACK_MAX, v[1]) } : null;
+      }
+      if (typeof d.hot === 'number' && d.hot >= 0 && d.hot < HOTBAR_SIZE) hotbarIndex = d.hot;
+      if (typeof d.hp === 'number' && d.hp > 0) hp = Math.min(MAX_HP, d.hp);
+      if (typeof d.food === 'number') food = Math.max(0, Math.min(MAX_FOOD, d.food));
+      if (typeof d.sat === 'number') saturation = Math.max(0, Math.min(food, d.sat));
+      if (d.armor) {
+        armor.head = d.armor.head || 0; armor.chest = d.armor.chest || 0;
+        armor.legs = d.armor.legs || 0; armor.feet = d.armor.feet || 0;
+      }
+      bedSpawn = d.bedSpawn && typeof d.bedSpawn.x === 'number' ? d.bedSpawn : null;
+      renderHotbar(); renderBag(); renderVitals(); updateHeld();
+      if (typeof updateArmorUI === 'function') updateArmorUI();
+      saveDirty = false;   // 服务器来的背包就是最新，别再当本地改动回传
+      return true;
+    } finally { 应用背包中 = false; }
+  }
+  function 上报背包() {
+    if (!NET.on || !NET.permanent || !NET.verified || !NET.uid || 应用背包中) return false;
+    netSend({ t: 'bag', d: 背包数据() });
+    saveDirty = false;
+    return true;
+  }
+
   function saveGame() {
-    // 官方共享世界只写服务器，别把公共世界的方块倒进玩家自己的存档槽
-    if (NET.permanent) { saveDirty = false; return; }
+    // 官方共享世界：已验证账号的背包走服务器，别倒进自己的存档槽；
+    // 游客没账号，回退到本地存档，不然一刷新就没了
+    if (NET.permanent && NET.verified && NET.uid) { saveDirty = false; return; }
     try {
       var ed = [];
       edits.forEach(function (m, k) {
@@ -4532,6 +4577,9 @@
     peers: {}, stT: 0, mbT: 0, mobSeq: 0, mobNet: new Map(), netEdits: new Map(),
     retry: 0, connT: 0, scanning: null,
     permanent: false,   // SHARE1：种子和方块都以服务器存档为准，跟谁当房主无关
+    uid: '',            // supabase 账号 uid，共享背包的键（跟昵称/设备无关）
+    verified: false,    // 是否经过 supabase 验证；游客不能用共享背包
+    bagTimer: 0,        // 背包回传节流
     /* 公网中继相关 */
     mode: 'lan',        // lan = 局域网/自托管，wan = 公网中继
     key: '',            // 房主密钥，只有房主有；用来断线后把房间认回来
@@ -4869,6 +4917,8 @@
         NET.on = true;
         if (m.room) NET.room = m.room;
         NET.permanent = !!m.perm;
+        NET.uid = m.uid || '';
+        NET.verified = !!m.verified;
         if (NET.permanent) {
           // SHARE1 的档只认服务器：房主本地存档不覆盖公共世界
           载入公共世界(m.seed);
@@ -4877,6 +4927,8 @@
           if (p.id !== NET.myId) netAddPeer(p.id, p.name, p.skin, p.skinData, p.model);
         });
         (m.edits || []).forEach(function (e) { netApplyBlock(e[0], e[1], e[2], e[3]); });
+        // 共享背包：服务器按账号下发的才是真相，盖掉本地那份
+        if (NET.permanent && m.bag) 应用背包数据(m.bag);
         netHudPlayers();
         if (NET.host) {
           showTip('房间已创建 · ' + NET.addr);
@@ -4908,6 +4960,10 @@
         }
         break;
       case 'pong':
+        break;
+      case 'bag':
+        // 同账号其他设备改了背包，服务器转发过来；只认永久世界 + 已验证账号
+        if (NET.permanent && NET.verified && NET.uid) 应用背包数据(m.d);
         break;
       case 'j':
         netAddPeer(m.id, m.name, m.skin, m.skinData, m.model);
@@ -5077,6 +5133,7 @@
     联机遮罩(false);
     NET.on = false;
     NET.permanent = false;
+    NET.uid = ''; NET.verified = false; NET.bagTimer = 0;
     if (NET.connT) { clearInterval(NET.connT); NET.connT = null; }
     if (NET.ws) { try { NET.ws.onclose = null; NET.ws.close(); } catch (e) { } NET.ws = null; }
     for (var id in NET.peers) netDropPeer(id);
@@ -5357,6 +5414,10 @@
       fpsAcc = 0; fpsFrames = 0; statTimer = 0;
       updateStats(fpsShown);
     }
+    if (NET.permanent && NET.verified && NET.uid && saveDirty) {
+      // 1 秒节流，避免连续操作刷屏
+      if (Date.now() - NET.bagTimer > 1000) { if (上报背包()) NET.bagTimer = Date.now(); }
+    }
     if (saveDirty) {
       saveGame();
       saveDirty = false;
@@ -5443,6 +5504,12 @@
       return d ? { top: d.top, side: d.side, bottom: d.bottom } : null;
     },
     // 调试用：手持显示状态。cube=3D方块（返回方块号），flat=物品图标（返回物品号）
+    bagSync: function () {
+      return { perm: NET.permanent, uid: NET.uid, verified: NET.verified, dirty: saveDirty };
+    },
+    bagData: function () { return 背包数据(); },
+    applyBag: function (d) { return 应用背包数据(d); },
+    reportBag: function () { return 上报背包(); },
     heldView: function () {
       updateHeld();
       return heldMesh.visible ? { type: 'cube', id: heldId, place: ITEMS[heldId] ? (ITEMS[heldId].place || 0) : heldId }

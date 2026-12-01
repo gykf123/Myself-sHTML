@@ -50,18 +50,28 @@ SUPABASE_ANON = os.environ.get("SUPABASE_ANON", "sb_publishable_j4rpi2ejPTMGxo79
     "永久世界存档": os.environ.get("SHARE_WORLD_FILE") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "share_world.json"),
     "落盘间隔秒": 1,
+    # 永久世界背包：按 supabase 账号 uid 存，跟昵称/设备无关
+    "共享背包存档": os.environ.get("SHARE_BAGS_FILE") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "share_bags.json"),
 }
 永久世界默认种子 = "town"
 
 房间码规则 = re.compile(r"^[A-Z0-9]{4,12}$")
 房间表 = {}          # 房间码 -> 房间
+共享背包 = {}        # supabase uid -> 背包数据，永久世界按账号存
 落盘脏 = False       # 永久世界有新改动时置 True，由周期任务写盘
+背包脏 = False       # 共享背包有改动时置 True
 START = time.time()
 
 
 def 标记落盘(房间=None):
     global 落盘脏
     落盘脏 = True
+
+
+def 标记背包落盘():
+    global 背包脏
+    背包脏 = True
 
 
 def 存档路径():
@@ -108,6 +118,96 @@ def 存永久世界():
         print("[落盘失败]", p, e)
 
 
+def 背包存档路径():
+    """和永久世界一样：优先脚本目录，写不了退用户目录"""
+    p = 配置["共享背包存档"]
+    d = os.path.dirname(os.path.abspath(p)) or "."
+    try:
+        os.makedirs(d, exist_ok=True)
+        if os.access(d, os.W_OK):
+            return p
+    except Exception:
+        pass
+    兜底 = os.path.join(os.path.expanduser("~"), ".workbuddy_share_bags.json")
+    try:
+        os.makedirs(os.path.dirname(兜底), exist_ok=True)
+    except Exception:
+        pass
+    return 兜底
+
+
+def 存共享背包():
+    """按账号落盘背包；同目录临时文件 + fsync + 原子替换，留 .bak"""
+    global 背包脏
+    p = 背包存档路径()
+    tmp = p + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(共享背包, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+        try:
+            with open(p + ".bak", "w", encoding="utf-8") as b:
+                json.dump(共享背包, b, ensure_ascii=False)
+        except Exception:
+            pass
+        背包脏 = False
+    except Exception as e:
+        print("[背包落盘失败]", p, e)
+
+
+def 载共享背包():
+    for p in [配置["共享背包存档"], 配置["共享背包存档"] + ".bak", 背包存档路径()]:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                数据 = json.load(f)
+            if not isinstance(数据, dict):
+                continue
+            共享背包.clear()
+            for k, v in 数据.items():
+                if isinstance(k, str) and isinstance(v, dict):
+                    共享背包[k] = v
+            print("[共享背包] 已载入 %d 个账号" % len(共享背包))
+            return
+        except FileNotFoundError:
+            continue
+        except Exception as e:
+            print("[共享背包载入失败]", p, e)
+
+
+def 规范背包(数据):
+    """只收白名单字段，限长限量，别让坏包撑爆存档"""
+    if not isinstance(数据, dict):
+        return None
+    inv = 数据.get("inv")
+    if not isinstance(inv, list) or len(inv) > 64:
+        return None
+    干净 = {"inv": []}
+    for it in inv:
+        if it == 0 or it is None:
+            干净["inv"].append(0)
+        elif isinstance(it, list) and len(it) == 2:
+            iid, n = it
+            if not isinstance(iid, int) or not isinstance(n, int):
+                return None
+            干净["inv"].append([max(0, min(9999, iid)), max(0, min(64, n))])
+        else:
+            return None
+    for k in ("hot", "hp", "food", "sat"):
+        v = 数据.get(k)
+        if isinstance(v, (int, float)):
+            干净[k] = max(0, min(20, round(float(v), 2)))
+    if isinstance(数据.get("armor"), dict):
+        a = 数据["armor"]
+        干净["armor"] = {k: max(0, min(9999, int(a[k]))) for k in ("head", "chest", "legs", "feet")
+                         if isinstance(a.get(k), (int, float))}
+    bs = 数据.get("bedSpawn")
+    if isinstance(bs, dict) and all(isinstance(bs.get(k), (int, float)) for k in ("x", "y", "z")):
+        干净["bedSpawn"] = {"x": int(bs["x"]), "y": int(bs["y"]), "z": int(bs["z"])}
+    return 干净
+
+
 def 载永久世界():
     """启动时把上次的永久世界读回来；主文件没了就读备份"""
     房间 = 取房间(配置["永久房间码"])
@@ -137,6 +237,8 @@ async def 落盘任务(app):
         await asyncio.sleep(配置["落盘间隔秒"])
         if 落盘脏:
             await asyncio.get_event_loop().run_in_executor(None, 存永久世界)
+        if 背包脏:
+            await asyncio.get_event_loop().run_in_executor(None, 存共享背包)
 
 
 def now_ms():
@@ -416,10 +518,15 @@ async def 握手(连接, 房间, m):
         "host": host_id,
         "room": 房间["code"],
         "perm": bool(房间.get("permanent")),
+        "uid": 连接.get("uid", ""),          # 让客户端知道自己是否已验证，共享背包按这个键走
+        "verified": bool(连接.get("verified")),
         "players": 玩家列表(房间, 排除=连接),
         "hostName": host_name,
         "edits": edits,
         "seed": 握手种子,
+        # 永久世界按账号下发背包；游客没 uid 就拿不到，仍用自己本地档
+        "bag": 共享背包.get(连接["uid"]) if (房间.get("permanent") and 连接.get("verified")
+                                              and 连接.get("uid")) else None,
     })
     await 广播(房间, {"t": "j", "id": 连接["id"], "name": 连接["name"],
                        "skin": 连接["skin"], "skinData": 连接["skinData"],
@@ -560,6 +667,22 @@ async def ws_handler(request):
                 await 广播(房间, {"t": "blk", "x": x, "y": y, "z": z,
                                    "id": int(data.get("id") or 0), "from": 连接["id"]}, 除了=连接)
                 continue
+            if t == "bag":
+                # 只有永久世界、 supabase 已验证的账号才能存共享背包；按 uid 不按昵称/设备
+                if not (房间.get("permanent") and 连接.get("verified") and 连接.get("uid")):
+                    continue
+                干净 = 规范背包(data.get("d"))
+                if 干净 is None:
+                    continue
+                共享背包[连接["uid"]] = 干净
+                标记背包落盘()
+                # 同账号的其他在线设备也更新，多端实时一致
+                for c in list(房间["members"]):
+                    if c is 连接 or c["closed"] or not c.get("verified"):
+                        continue
+                    if c.get("uid") == 连接["uid"]:
+                        await 发送(c, {"t": "bag", "d": 干净, "from": 连接["id"]})
+                continue
             if t == "ping":
                 await 发送(连接, {"t": "pong", "n": data.get("n")})
                 continue
@@ -623,11 +746,13 @@ def main():
 
     async def 启动(app):
         载永久世界()
+        载共享背包()
         app["落盘"] = asyncio.ensure_future(落盘任务(app))
 
     async def 停止(app):
         app["落盘"].cancel()
         存永久世界()    # 关停前把最后的改动写盘
+        存共享背包()    # 背包也一起落盘
 
     app.on_startup.append(启动)
     app.on_cleanup.append(停止)
