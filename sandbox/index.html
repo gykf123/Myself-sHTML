@@ -360,9 +360,10 @@
   #recipeList{display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow-y:auto;padding-right:2px;flex:none}
   .craft-top{flex:none}
   .armor-row{display:flex;gap:6px;margin:2px 0 6px}
-  .armor-slot{width:42px;height:42px;border:1px solid rgba(255,255,255,.18);border-radius:6px;
-    background:rgba(0,0,0,.24);display:flex;align-items:center;justify-content:center;
-    position:relative;font-size:9px;color:#7f93a6}
+  .armor-slot{width:42px;height:42px;border:2px solid #373737;border-radius:0;
+    background:#8b8b8b;box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+    position:relative;font-size:9px;color:#444}
   .armor-slot .adur{position:absolute;right:2px;bottom:0;font-size:8px;color:#c8f0a8;
     text-shadow:0 1px 2px #000;line-height:1}
   .armor-slot img{width:100%;height:100%;image-rendering:pixelated}
@@ -630,7 +631,7 @@
       <button class="bag-tab" data-bagtab="craft">合 成</button>
     </div>
     <div id="bagItems">
-      <div class="bag-sub">已穿护甲（选中护甲按 R 装备 / 空手按 R 卸下）</div>
+      <div class="bag-sub">护甲（点格子穿/脱，也可拖进去 · 选中护甲按 R 装备）</div>
       <div class="armor-row" id="armorRow"></div>
       <div class="bag-sub">存储格（27 格）</div>
       <div class="bag-grid" id="bagGrid"></div>
@@ -840,7 +841,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261204c"></script>
+<script src="game.js?v=20261204d"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

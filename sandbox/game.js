@@ -3314,15 +3314,33 @@
         e.dataTransfer.effectAllowed = 'move';
       }
     }
+    function 护甲槽from(e) {
+      var el = e.target;
+      while (el && !(el.getAttribute && el.getAttribute('data-armor'))) el = el.parentNode;
+      return el && el.getAttribute ? el.getAttribute('data-armor') : '';
+    }
     function over(e) {
       if (bagDragSrc < 0) return;
-      if (slotIndexFrom(e) >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+      if (slotIndexFrom(e) >= 0 || 护甲槽from(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
     }
     function drop(e) {
-      var dst = slotIndexFrom(e);
-      if (bagDragSrc < 0 || dst < 0) { bagDragSrc = -1; return; }
-      e.preventDefault();
       var src = bagDragSrc;
+      if (src < 0) return;
+      var slot = 护甲槽from(e);
+      if (slot) {
+        // 拖到护甲槽：把源格那件当「手上」直接穿上去
+        e.preventDefault();
+        bagDragSrc = -1;
+        var d = ITEMS[inv[src] && inv[src].id];
+        if (d && d.kind === 'armor' && d.slot === slot) {
+          heldItem = inv[src]; inv[src] = null;
+          armorSlotClick(slot);
+        } else showTip('这件不是' + slot + '部位护甲');
+        return;
+      }
+      var dst = slotIndexFrom(e);
+      if (dst < 0) { bagDragSrc = -1; return; }
+      e.preventDefault();
       bagDragSrc = -1;
       if (src === dst) return;
       bagDragTo(src, dst);
@@ -3334,6 +3352,11 @@
       box.addEventListener('drop', drop);
       box.addEventListener('dragend', end);
     });
+    var ar = document.getElementById('armorRow');
+    if (ar) {
+      ar.addEventListener('dragover', over);
+      ar.addEventListener('drop', drop);
+    }
   }
 
   // 把 src 格的东西挪到 dst 格：空格就放、同类就合并、不同类就交换
@@ -3377,11 +3400,32 @@
     for (var i = 0; i < keys.length; i++) {
       var id = armor[keys[i]];
       var dur = Math.ceil(armorDur[keys[i]]);
-      h += '<div class="armor-slot" title="' + labels[i] + '：' +
+      // 加 data-armor：护甲槽现在能点能拖，和 MC 一样把物品拖到对应部位穿上
+      h += '<div class="armor-slot" data-armor="' + keys[i] + '" title="' + labels[i] + '：' +
         (id ? itemName(id) + ' 耐久 ' + dur + '/' + armorMax(id) : '空') + '">' +
         (id ? '<img src="' + iconURL(id) + '"><span class="adur">' + dur + '</span>' : labels[i]) + '</div>';
     }
     el.innerHTML = h;
+  }
+
+  // 点护甲槽：手上拿着对应部位 → 穿上（原来的退回背包）；手上空 → 卸下到手上
+  function armorSlotClick(slot) {
+    var d = heldItem ? ITEMS[heldItem.id] : null;
+    var holdArmor = d && d.kind === 'armor' && d.slot === slot;
+    if (heldItem && !holdArmor) {
+      showTip('这件不是' + ({ head: '头盔', chest: '胸甲', legs: '护腿', feet: '靴子' }[slot] || '护甲'));
+      return;
+    }
+    var old = armor[slot];
+    if (old && !addItem(old, 1)) dropLoot(old, 1, P.pos.x, P.pos.y + 0.5, P.pos.z);
+    armor[slot] = holdArmor ? heldItem.id : 0;
+    armorDur[slot] = holdArmor ? armorMax(heldItem.id) : 0;
+    if (holdArmor) heldItem = null;
+    showHeld();
+    saveDirty = true;
+    renderArmorRow(); renderBag(); renderHotbar();
+    if (holdArmor) showTip('已装备：' + itemName(armor[slot]) + '（护甲 ' + armorPoints() + '）');
+    else if (old) showTip('已卸下：' + itemName(old));
   }
 
   // 点格子：拿起 → 放下 / 交换；点空白处把手上那叠放回背包
@@ -3824,6 +3868,13 @@
   document.getElementById('bagClose').addEventListener('click', closeBag);
   bagGridEl.addEventListener('pointerup', bagTap);
   bagHotEl.addEventListener('pointerup', bagTap);
+  // 护甲槽：点一下穿/脱（拖过去也能穿，见 bindArmorDrag）
+  var armorRowEl = document.getElementById('armorRow');
+  if (armorRowEl) armorRowEl.addEventListener('pointerup', function (e) {
+    var el = e.target;
+    while (el && el !== armorRowEl && !(el.getAttribute && el.getAttribute('data-armor'))) el = el.parentNode;
+    if (el && el.getAttribute && el.getAttribute('data-armor')) armorSlotClick(el.getAttribute('data-armor'));
+  });
   // 点面板空白处 = 把手上的东西放回去（原版点物品栏外面是丢弃，这里温和一点放回背包）
   bagEl.addEventListener('pointerup', function (e) {
     if (e.target === bagEl && heldItem) stashHeld();
