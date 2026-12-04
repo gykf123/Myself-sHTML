@@ -554,6 +554,9 @@
   }
 
   function genChunk(c) {
+    // 起床战争是空岛竞技场：区块生成器直接产出虚空，游戏里再造岛。
+    // 不这样做的话玩家一走动，streamChunks 就会把带树带草的普通地形重新生成回来。
+    if (BW.on) { c.dirty = true; return; }
     var ox = c.cx * CH, oz = c.cz * CH;
     for (var z = 0; z < CH; z++) {
       for (var x = 0; x < CH; x++) {
@@ -602,7 +605,8 @@
   }
 
   function getBlock(x, y, z) {
-    if (y < 0) return 3;
+    // 起床战争是空岛：底部不垫基岩，掉下去就一路穿到坠落判定复活
+    if (y < 0) return BW.on ? 0 : 3;
     if (y >= WH) return 0;
     var cx = Math.floor(x / CH), cz = Math.floor(z / CH);
     var c = chunks.get(ckey(cx, cz));
@@ -1253,7 +1257,8 @@
     on: false, team: 0, beds: [true, true], bedPos: [[], []],
     spawn: [[0, 0, 0], [0, 0, 0]], genPos: [[0, 0, 0], [0, 0, 0]],
     alive: [true, true], eliminated: false, won: false,
-    kills: 0, iron: 0, gold: 0, genAt: 0,
+    kills: 0, iron: 0, diamonds: 0, genAt: 0, diamondAt: 0,
+    diamondPos: [0, 41, 0],
     savedBag: null    // 进竞技场前的背包快照，退出时还原，不把永久世界的装备带进来
   };
 
@@ -3267,9 +3272,16 @@
     }
 
     if (P.pos.y < -6) {
-      // 掉出世界，拉回出生点
-      P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5);
-      P.vel.set(0, 0, 0);
+      if (BW.on) {
+        // 起床战争掉进虚空＝死亡：床在就复活，床没了就淘汰（走统一的 die 流程）
+        // 先把人停住，不然死亡动画的几秒里会一直往虚空深处掉
+        P.pos.set(P.pos.x, -5, P.pos.z); P.vel.set(0, 0, 0);
+        if (!dead) { hp = 0.5; die(); }
+      } else {
+        // 普通世界掉出底部，拉回出生点
+        P.pos.set(8.5, surfaceH(8, 8) + 3, 8.5);
+        P.vel.set(0, 0, 0);
+      }
       fallStartY = null; jumpStarted = false;
     }
 
@@ -5013,8 +5025,25 @@
 
   /* 起床战争：固定竞技场，两队基地 + 床。地图是确定性生成的，所有客户端各自建同一张图，
      玩家改的方块走原有 blk 同步；服务端不用为每个房间存一份地图。 */
+  // 造一座圆形浮岛：y=40 是岛面（站上去在 41），边缘自然收口。岛外是虚空。
+  function bwIsland(cx, cz, r, surface, edge) {
+    for (var dx = -r; dx <= r; dx++) {
+      for (var dz = -r; dz <= r; dz++) {
+        var d2 = dx * dx + dz * dz;
+        if (d2 > r * r) continue;
+        // 岛面 + 下面两层，边缘用石砖收口，中间是主材质
+        var edgeRing = d2 > (r - 1.2) * (r - 1.2);
+        setBlock(cx + dx, 40, cz + dz, edgeRing ? edge : surface, true);
+        setBlock(cx + dx, 39, cz + dz, 9, true);
+        setBlock(cx + dx, 38, cz + dz, 9, true);
+      }
+    }
+  }
+
+  // 两队基地岛：小平台 + 自家颜色羊毛墙 + 床。墙徒手 0.8 秒一块，拆床不费劲。
   function bwBuildBase(cx, cz, block, team) {
-    var toward = cx < 0 ? 1 : -1;   // 门朝场地中间开
+    bwIsland(cx, cz, 6, block, 9);          // 半径 6 的羊毛岛，石头收边
+    var toward = cx < 0 ? 1 : -1;           // 门朝场地中间开
     for (var dx = -2; dx <= 2; dx++) {
       for (var dz = -2; dz <= 2; dz++) {
         if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
@@ -5024,10 +5053,14 @@
         }
       }
     }
-    setBlock(cx, 41, cz, 16, true);       // 床脚
-    setBlock(cx, 41, cz + 1, 19, true);   // 床头
+    setBlock(cx, 41, cz, 16, true);         // 床脚
+    setBlock(cx, 41, cz + 1, 19, true);     // 床头
     BW.bedPos[team] = [[cx, 41, cz], [cx, 41, cz + 1]];
     BW.spawn[team] = [cx + 0.5, 42.2, cz + 2.5];
+    // 基地里的商店（工作台）和资源点标记（金矿石）
+    setBlock(cx, 41, cz + 4, 15, true);
+    BW.genPos[team] = [cx + 2 * toward, 41, cz];
+    setBlock(BW.genPos[team][0], 41, BW.genPos[team][2], 12, true);
   }
 
   function bwEnter() {
@@ -5035,46 +5068,64 @@
     BW.won = false; BW.eliminated = false; BW.kills = 0;
     BW.beds = [true, true]; BW.bedPos = [[], []];
     BW.team = NET.myId % 2;              // 0 红队，1 蓝队
-    BW.alive = [true, true]; BW.genAt = 0; BW.iron = 0; BW.gold = 0;
+    BW.alive = [true, true]; BW.genAt = 0; BW.diamondAt = 0; BW.iron = 0; BW.diamonds = 0;
     // 存一份进场前的背包，退出时还原；进场后一律用竞技场专属装备
     BW.savedBag = 背包数据();
     bwKit();
     P.pos.set(0, 60, 0);
-    载入公共世界('BW');
-    // 40 层的木板竞技场平台，先把地形铲平
-    for (var x = -24; x <= 24; x++) {
-      for (var z = -24; z <= 24; z++) {
-        setBlock(x, 40, z, 5, true);
-        for (var y = 41; y < 52; y++) if (getBlock(x, y, z)) setBlock(x, y, z, 0, true);
-      }
-    }
-    bwBuildBase(-16, 0, 76, 0);  // 红队：红羊毛，徒手就能拆
-    bwBuildBase(16, 0, 77, 1);   // 蓝队：蓝羊毛
-    BW.genPos = [[-12, 41, 0], [12, 41, 0]];   // 各自基地旁的资源点
-    // 资源点放个金矿石当标记；基地里放工作台当商店
-    setBlock(BW.genPos[0][0], 41, BW.genPos[0][2], 12, true);
-    setBlock(BW.genPos[1][0], 41, BW.genPos[1][2], 12, true);
-    setBlock(-16, 41, 3, 15, true);
-    setBlock(16, 41, 3, 15, true);
+    载入公共世界('BW');   // BEDWARS 模式下 genChunk 产出虚空，不会有树和草
+
+    // 竞技场布局：两队基地岛分居东西，中间一座钻石岛，南北各一个资源小岛。
+    // 岛与岛之间是虚空，必须搭路过去——这就是起床战争的核心节奏。
+    bwBuildBase(-20, 0, 76, 0);   // 红队：红羊毛
+    bwBuildBase(20, 0, 77, 1);    // 蓝队：蓝羊毛
+    bwIsland(0, 0, 6, 9, 3);      // 中岛：石砖，放钻石矿
+    setBlock(0, 41, 0, 13, true);
+    setBlock(1, 41, 0, 13, true);
+    setBlock(0, 41, 1, 13, true);
+    BW.diamondPos = [0, 41, 0];   // 中岛钻石点
+    bwIsland(0, -15, 4, 7, 9);    // 北资源岛：木板
+    bwIsland(0, 15, 4, 7, 9);     // 南资源岛：木板
+    setBlock(0, 41, -15, 13, true);
+    setBlock(0, 41, 15, 13, true);
+    BW.spawn[BW.team] = [BW.team ? 20.5 : -20.5, 42.2, 2.5];
+
     var sp = BW.spawn[BW.team];
     P.pos.set(sp[0], sp[1], sp[2]);
     dropPlayerToGround();
-    showTip('起床战争：守住自己的床，拆掉敌方的床！');
+    var badge = document.getElementById('seedBadge');
+    if (badge) badge.textContent = 'BW · 起床战争 · ' + (BW.team ? '蓝队' : '红队');
+    showTip('起床战争：守住床，去中岛挖钻石，搭路拆掉敌方的床！');
   }
 
-  // 资源点：站在自家资源圈里每 10 秒收 1 块铁，用来在商店换装备
+  // 资源点：自家岛每 10 秒 +1 铁；中岛钻石点每 15 秒 +1 钻石。
+  // 两个计时器独立，站哪个点收哪种资源，不用镐子也能发展（挖矿仍可以更快）。
   function bwTick(dt) {
     if (!BW.on || BW.eliminated || BW.won) return;
     BW.genAt += dt;
-    if (BW.genAt < 10) return;
-    BW.genAt = 0;
-    var p = BW.genPos[BW.team];
-    var dx = P.pos.x - p[0], dz = P.pos.z - p[2];
-    if (dx * dx + dz * dz > 36) return;
-    BW.iron++;
-    showTip('资源点：铁锭 +1（现有 ' + BW.iron + '）');
-    sfx(520, 0.08, 'sine', 0.05);
-    bwRenderShop();
+    BW.diamondAt = (BW.diamondAt || 0) + dt;
+    if (BW.genAt >= 10) {
+      BW.genAt = 0;
+      var p = BW.genPos[BW.team];
+      var dx = P.pos.x - p[0], dz = P.pos.z - p[2];
+      if (dx * dx + dz * dz <= 36) {
+        BW.iron++;
+        showTip('铁资源点：铁锭 +1（现有 ' + BW.iron + '）');
+        sfx(520, 0.08, 'sine', 0.05);
+        bwRenderShop();
+      }
+    }
+    if (BW.diamondAt >= 15) {
+      BW.diamondAt = 0;
+      var dp = BW.diamondPos || [0, 41, 0];
+      var ddx = P.pos.x - dp[0], ddz = P.pos.z - dp[2];
+      if (ddx * ddx + ddz * ddz <= 49) {
+        BW.diamonds = (BW.diamonds || 0) + 1;
+        showTip('中岛钻石点：钻石 +1（现有 ' + BW.diamonds + '）');
+        sfx(660, 0.1, 'sine', 0.05);
+        bwRenderShop();
+      }
+    }
   }
 
   function bwEliminated() {
@@ -5095,9 +5146,23 @@
   function bwRenderShop() {
     var el = document.getElementById('bwIron');
     if (el) el.textContent = BW.iron;
+    var de = document.getElementById('bwDiamond');
+    if (de) de.textContent = BW.diamonds || 0;
   }
 
   function bwBuy(what) {
+    // 钻石装备：用中岛挖的钻石；其余用铁
+    if (what === 'sword' || what === 'armor') {
+      var dcost = what === 'sword' ? 5 : 8;
+      if ((BW.diamonds || 0) < dcost) { showTip('钻石不够，去中岛钻石点等一会儿'); return; }
+      BW.diamonds -= dcost;
+      if (what === 'sword') addItem(剑ID.diamond, 1);
+      else addItem(护甲ID.diamond.chest, 1);
+      bwRenderShop(); renderHotbar();
+      if (bagEl && !bagEl.classList.contains('hide')) renderBag();
+      showTip('购买成功');
+      return;
+    }
     var cost = { plank: 8, wool: 8, pick: 24, apple: 12 }[what];
     if (!cost) return;
     if (BW.iron < cost) { showTip('铁锭不够，去资源点等一会儿'); return; }
@@ -6244,10 +6309,11 @@
     pvpAttack: function () { attack(true); },
     bw: function () {
       return { on: BW.on, team: BW.team, beds: BW.beds.slice(), alive: BW.alive.slice(),
-        iron: BW.iron, eliminated: BW.eliminated, won: BW.won,
-        bedPos: BW.bedPos, spawn: BW.spawn, genPos: BW.genPos };
+        iron: BW.iron, diamonds: BW.diamonds || 0, eliminated: BW.eliminated, won: BW.won,
+        bedPos: BW.bedPos, spawn: BW.spawn, genPos: BW.genPos, diamondPos: BW.diamondPos };
     },
     bwSetIron: function (n) { BW.iron = n; bwRenderShop(); },
+    bwSetDiamond: function (n) { BW.diamonds = n; bwRenderShop(); },
     sel: function () { return inv[hotbarIndex]; },
     look: function (yaw, pitch) { P.yaw = yaw; P.pitch = pitch; clampPitch(); },
     teleport: function (x, y, z) {
