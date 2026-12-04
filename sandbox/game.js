@@ -49,7 +49,9 @@
     24: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
     25: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
     26: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
-    27: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true }
+    27: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
+    // 火把：75 号方块，木杆顶端一团火。发光靠 buildMesh 里烘焙顶点色，不加实时光源。
+    75: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, light: 14 }
   };
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
@@ -71,7 +73,8 @@
     26: { name: '金锭',   icon: 'gold',   kind: 'mat' },
     27: { name: '床',     icon: 'bed',    kind: 'bed', place: 16 },
     28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 },
-    29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 }
+    29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 },
+    58: { name: '火把',   icon: 'torch',  kind: 'mat',  place: 75 }
   };
 
   // MC 原版武器/护甲。剑的 dmg 是相对徒手的额外伤害；护甲点数和原版一致。
@@ -408,6 +411,23 @@
       if (x >= 11 && x <= 13 && y >= 7 && y <= 10) return mul('#d7d2c4', 0.85 + n * 0.2);
       return mul('#a9763f', (0.84 + n * 0.28) * grain);
     });
+    // 23 火把侧面：暗底 + 中间竖木杆 + 顶端橙黄火焰
+    tilePixels(23, function (x, y) {
+      var n = hashf(x, y, 913);
+      if (x >= 7 && x <= 8 && y >= 7) return mul('#7a5730', 0.85 + n * 0.25);  // 木杆
+      if (y <= 7 && x >= 5 && x <= 10) {
+        var flame = (x === 7 || x === 8) ? '#ffd24a' : (y <= 3 ? '#ff9b30' : '#ffbe3d');
+        return mul(flame, 0.85 + n * 0.3);
+      }
+      return mul('#1a1a1a', 0.6 + n * 0.2);  // 暗底衬托火焰
+    });
+    // 24 火把顶面：火焰俯视，中心亮黄外圈橙
+    tilePixels(24, function (x, y) {
+      var n = hashf(x, y, 914), d = Math.abs(x - 7.5) + Math.abs(y - 7.5);
+      if (d < 3) return mul('#ffd24a', 0.9 + n * 0.2);
+      if (d < 6) return mul('#ff9b30', 0.85 + n * 0.25);
+      return mul('#2a1a0a', 0.6 + n * 0.2);
+    });
   }
   paintAtlas();
   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].forEach(function (t) { edgeDarken(t, 0.9); });
@@ -644,6 +664,27 @@
   // 在生成 mesh 时烘焙进顶点色——运行时不加任何光源、不多一次 draw call，渣机友好。
   // 数组下标 = 该顶点周围 3 个方向上的实心方块数对应的亮度档（0 最暗、3 最亮）。
   var AO_SHADE = [0.58, 0.73, 0.88, 1.0];
+  // 火把光照半径与强度。烘焙进顶点色后，运行时不逐帧计算，只在建网格/刷怪时按低频调用。
+  var TORCH_R = 6;
+  // 全局坐标下的火把亮度 0~14，按距离线性衰减；刷怪的 spawnLight 复用它。
+  function 火把亮度(gx, gy, gz) {
+    var best = 0;
+    for (var dx = -TORCH_R; dx <= TORCH_R; dx++) {
+      for (var dz = -TORCH_R; dz <= TORCH_R; dz++) {
+        var d2h = dx * dx + dz * dz;
+        if (d2h > TORCH_R * TORCH_R) continue;
+        for (var dy = -3; dy <= 4; dy++) {
+          var d2 = d2h + dy * dy;
+          if (d2 > TORCH_R * TORCH_R) continue;
+          if (getBlock(gx + dx, gy + dy, gz + dz) === 75) {
+            var v = Math.round(14 * (1 - Math.sqrt(d2) / TORCH_R));
+            if (v > best) best = v;
+          }
+        }
+      }
+    }
+    return best;
+  }
   // data/ox/oz/cx/cz/cy 描述当前方块；F 是面定义，vv 是该面某个顶点的局部坐标。
   function vertexAO(data, ox, oz, cx, cy, cz, F, vv) {
     var d = F.d, a1 = -1, a2 = -1, a;
@@ -749,6 +790,16 @@
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
     var du = 1 / ATLAS_N;
+    // 先收集本区块内的火把（局部坐标），烘焙光照时按距离给周围面提亮。
+    // 火把很少，收集成本可忽略；没有火把就完全走老路径，零额外开销。
+    var torches = [];
+    for (var ty = 0; ty < WH; ty++) {
+      for (var tz = 0; tz < CH; tz++) {
+        for (var tx = 0; tx < CH; tx++) {
+          if (data[tx + tz * CH + ty * CH * CH] === 75) torches.push([tx, ty, tz]);
+        }
+      }
+    }
     for (var y = 0; y < WH; y++) {
       for (var z = 0; z < CH; z++) {
         var rowBase = z * CH + y * CH * CH;
@@ -781,6 +832,20 @@
             var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
             var u1 = u0 + du, v1 = v0 + du;
             var sh = F.s * tint;
+            // 火把烘焙光照：直接用本区块火把列表按距离提亮，静态、无实时光源。
+            // 不用全局扫描函数，避免每个面扫上千格——渣机也能流畅建网格。
+            if (torches.length) {
+              var tl = 0;
+              for (var ti = 0; ti < torches.length; ti++) {
+                var t = torches[ti];
+                var ddx = x - t[0], ddy = y - t[1], ddz = z - t[2];
+                var d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                if (d2 > TORCH_R * TORCH_R) continue;
+                var v = Math.round(14 * (1 - Math.sqrt(d2) / TORCH_R));
+                if (v > tl) tl = v;
+              }
+              if (tl > 0) sh = Math.min(1.35, sh * (1 + tl / 14 * 0.9));
+            }
             // 四个顶点各算一次 AO：内角更暗，立体感接近 MC，成本只在建网格时付一次
             var ao0 = vertexAO(data, ox, oz, x, y, z, F, F.v[0]);
             var ao1 = vertexAO(data, ox, oz, x, y, z, F, F.v[1]);
@@ -1179,6 +1244,15 @@
     }
     if (kind === 'coal') {
       g.fillStyle = '#2d2d2d'; g.fillRect(12, 12, 24, 24); g.fillStyle = '#4a4a4a'; g.fillRect(16, 16, 8, 8); return;
+    }
+    if (kind === 'torch') {
+      // 火把：斜置木杆 + 顶端火焰（外橙内黄）
+      g.fillStyle = '#7a5730'; g.save(); g.translate(24, 24); g.rotate(0.5);
+      g.fillRect(-3, -6, 6, 30); g.restore();
+      g.fillStyle = '#ff8c2b'; g.beginPath(); g.arc(18, 12, 9, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(18, 12, 5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff3b0'; g.beginPath(); g.arc(18, 11, 2, 0, Math.PI * 2); g.fill();
+      return;
     }
     if (kind === 'bed') {
       // 一张床：木框 + 白床单 + 红色枕头，斜一点看出立体
@@ -3320,6 +3394,7 @@
     { out: [17, 1], need: [[7, 3], [16, 2]],           desc: '木镐：徒手挖石头 7.5 秒，木镐 3.75 秒' },
     { out: [18, 1], need: [[9, 3], [16, 2]],           desc: '石镐：挖石头比徒手快 4 倍，能挖出铁和煤' },
     { out: [57, 1], need: [[22, 3], [16, 2]],          desc: '铁镐：挖矿比石镐快，能挖出金矿和钻石' },
+    { out: [58, 4], need: [[16, 1], [24, 1]],          desc: '火把：木棍+煤炭做 4 支，插在地上照亮夜间与洞穴' },
     { out: [21, 1], need: [[20, 1], [7, 1]],           desc: '生肉烤熟，恢复 8 点饥饿' },
     { out: [26, 3], need: [[22, 2], [24, 3]],          desc: '铁锭 + 煤炭熔成金锭（本作没有熔炉，用合成代替）' },
     { out: [25, 1], need: [[23, 3], [22, 2], [16, 2]], desc: '钻石镐：毕业工具，挖矿飞快' },
@@ -3378,6 +3453,7 @@
     { out: [17, 1], shape: ['XXX', ' S ', ' S '], key: { X: 7, S: 16 }, desc: '木镐' },
     { out: [18, 1], shape: ['XXX', ' S ', ' S '], key: { X: 9, S: 16 }, desc: '石镐' },
     { out: [57, 1], shape: ['XXX', ' S ', ' S '], key: { X: 22, S: 16 }, desc: '铁镐' },
+    { out: [58, 4], shape: ['C', 'S'], key: { C: 24, S: 16 }, desc: '火把：煤在上、木棍在下' },
     { out: [25, 1], shape: ['XXX', ' S ', ' S '], key: { X: 23, S: 16 }, desc: '钻石镐' },
     { out: [28, 1], shape: ['XX', 'SX', 'S '], key: { X: 22, S: 16 }, desc: '铁斧' },
     { out: [26, 3], need: [[22, 2], [24, 3]], desc: '铁锭+煤 → 金锭' },
