@@ -2261,8 +2261,8 @@
     var 地下 = P.pos.y < surfaceH(Math.floor(P.pos.x), Math.floor(P.pos.z)) - 5;
     for (var attempt = 0; attempt < 12; attempt++) {
       var a = Math.random() * Math.PI * 2;
-      // MC 刷怪距离：玩家周围 24~44 格之间；太近不贴脸刷，太远不刷
-      var r = 24 + Math.random() * 20;
+      // 刷怪距离：12~30 格。太近不贴脸刷，太远超出加载半径(RD=4 区块≈64格)会刷在虚空
+      var r = 12 + Math.random() * 18;
       var x = Math.floor(P.pos.x + Math.cos(a) * r);
       var z = Math.floor(P.pos.z + Math.sin(a) * r);
       var cx = Math.floor(x / CH), cz = Math.floor(z / CH);
