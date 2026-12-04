@@ -5410,7 +5410,7 @@
   /* 中继回退链：首选 WorkBuddy 发布的 Python 中继，回退到 Cloudflare Worker。
      注意 mcjs.link 的 relay 是 Eaglercraft 的 WebRTC 信令协议，跟我们不兼容，别加进来。 */
   var RELAY_CHAIN = [
-    'wss://a5eac3df15dbfe5fa.app.workbuddy.host/?sharecode=DDEGNE33WA',
+    'wss://a2d45bf8d9d0cc29c.app.workbuddy.host/?sharecode=E3LZTXCH3J',
     'wss://game.fesui.xn--0iv.gay'
   ];
 
