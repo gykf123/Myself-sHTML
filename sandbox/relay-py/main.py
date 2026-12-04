@@ -20,6 +20,7 @@
 用法：PORT=8080 python main.py
 """
 import asyncio
+import base64
 import json
 import os
 import re
@@ -375,30 +376,52 @@ async def 认房主(连接, 房间):
         房间["empty_timer"] = None
 
 
+def 解票据载荷(票):
+    """只解 JWT 中间段拿 sub（账号 UUID），不在这里验签——验签交给 PostgREST。
+    本站账号 JWT 是 login 自签的，GoTrue /auth/v1/user 验不了，但 PostgREST 认。"""
+    try:
+        seg = 票.split(".")
+        if len(seg) != 3:
+            return None
+        s = seg[1] + "=" * (-len(seg[1]) % 4)
+        p = json.loads(base64.urlsafe_b64decode(s.encode()).decode("utf-8"))
+        return p if isinstance(p, dict) else None
+    except Exception:
+        return None
+
+
 async def 验身份(票):
-    """拿玩家的 supabase JWT 去官方验证。返回 {uid,email,name} 或 None（游客/票据无效）"""
+    """拿玩家 JWT 走 PostgREST RPC 验签。返回 {uid,email,name} 或 None（游客/票据无效）。
+
+    为什么不用 /auth/v1/user：本站 JWT 是 login 自签 HS256，GoTrue 验不过（403 bad_jwt）。
+    PostgREST 用同一套签名校验，真票调 fs_sandbox_status 返 200 logged:true，假票/anon 返 401。
+    uid 用 payload 的 sub —— 账号 UUID，跟每次不同的 JWT 字符串无关，跨设备稳定。"""
     if not 票:
+        return None
+    p = 解票据载荷(票)
+    uid = str((p or {}).get("sub") or "")
+    if not uid:
         return None
     try:
         async with aiohttp.ClientSession() as s:
-            async with s.get(
-                SUPABASE_URL + "/auth/v1/user",
-                headers={"apikey": SUPABASE_ANON, "Authorization": "Bearer " + 票},
+            async with s.post(
+                SUPABASE_URL + "/rest/v1/rpc/fs_sandbox_status",
+                headers={"apikey": SUPABASE_ANON, "Authorization": "Bearer " + 票,
+                         "Content-Type": "application/json"},
+                json={},
                 timeout=aiohttp.ClientTimeout(total=6),
             ) as r:
                 if r.status != 200:
                     return None
-                u = await r.json()
-                uid = u.get("id") or ""
-                if not uid:
+                d = await r.json()
+                if not (isinstance(d, dict) and d.get("ok") is True and d.get("logged") is True):
                     return None
-                昵 = ((u.get("user_metadata") or {}).get("name")
-                     or (u.get("email") or "").split("@")[0] or "")
-                return {
-                    "uid": uid,
-                    "email": u.get("email") or "",
-                    "name": str(昵)[:10],
-                }
+        # 昵称以账号名为准；email 本站 JWT 不带，留空（不参与背包键）
+        return {
+            "uid": uid,
+            "email": "",
+            "name": str((p or {}).get("username") or "")[:10],
+        }
     except Exception:
         return None
 
