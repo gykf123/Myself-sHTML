@@ -1624,6 +1624,12 @@
         return;
       }
       if (e.code === 'KeyE') { document.getElementById('btnBag').click(); return; }
+      if (e.code === 'KeyQ' && !e.repeat && heldItem) {
+        // MC：背包里按 Q 丢掉手上那一叠
+        dropLoot(heldItem.id, heldItem.n, P.pos.x, P.pos.y + 0.5, P.pos.z);
+        heldItem = null; showHeld(); saveDirty = true; renderBag(); renderHotbar();
+        return;
+      }
       if (e.code === 'KeyR' && !e.repeat) { toggleArmor(); return; }
       if (e.code === 'KeyF' && !e.repeat) { toggleFly(); return; }
       if (e.code === 'KeyV' && !e.repeat) { toggleThirdPerson(); return; }
@@ -3260,9 +3266,54 @@
     showHeld();
   }
 
-  // 点格子：手上空 → 拿起；手上有 → 放下 / 合并 / 交换
-  function bagClickSlot(i) {
+  // Shift+点：把这一格快速挪到别的同类堆叠，没有就找空格（MC 的 Shift+点击）
+  function bagQuickMove(i) {
+    var a = inv[i];
+    if (!a) return;
+    var j, d;
+    // 先找同类未满的堆（快捷栏优先，和原版一致）
+    for (j = 0; j < INV_SIZE; j++) {
+      if (j === i || !inv[j] || inv[j].id !== a.id || inv[j].n >= STACK_MAX) continue;
+      d = Math.min(STACK_MAX - inv[j].n, a.n);
+      inv[j].n += d; a.n -= d;
+      if (a.n <= 0) { inv[i] = null; break; }
+    }
+    if (inv[i]) {
+      for (j = 0; j < INV_SIZE; j++) {
+        if (inv[j]) continue;
+        inv[j] = a; inv[i] = null; break;
+      }
+    }
+    saveDirty = true; renderBag(); renderHotbar();
+  }
+
+  // 点格子：button 0=左键整叠，2=右键半叠/单放；shift=快速移动（MC 1.8.8）
+  function bagClickSlot(i, button, shift) {
     var it = inv[i];
+    if (shift && button !== 2) { bagQuickMove(i); return; }
+    if (button === 2) {
+      // 右键：空手拿一半；手上有同类就放一个
+      if (!heldItem) {
+        if (!it) return;
+        var half = Math.ceil(it.n / 2);
+        heldItem = { id: it.id, n: half };
+        it.n -= half;
+        if (it.n <= 0) inv[i] = null;
+      } else if (!it) {
+        inv[i] = { id: heldItem.id, n: 1 };
+        heldItem.n--;
+        if (heldItem.n <= 0) heldItem = null;
+      } else if (it.id === heldItem.id && it.n < STACK_MAX) {
+        it.n++; heldItem.n--;
+        if (heldItem.n <= 0) heldItem = null;
+      } else {
+        // 不同类：右键不交换，什么都不做（和 MC 一致）
+        return;
+      }
+      saveDirty = true; showHeld(); renderBag(); renderHotbar();
+      return;
+    }
+    // 左键
     if (!heldItem) {
       if (!it) return;
       heldItem = it;
@@ -3271,7 +3322,6 @@
       inv[i] = heldItem;
       heldItem = null;
     } else if (it.id === heldItem.id) {
-      // 同类合并（最高 64）
       var room = STACK_MAX - it.n;
       if (room > 0) {
         var mv = Math.min(room, heldItem.n);
@@ -3428,12 +3478,36 @@
     else if (old) showTip('已卸下：' + itemName(old));
   }
 
-  // 点格子：拿起 → 放下 / 交换；点空白处把手上那叠放回背包
+  // 点格子：左键整叠 / 右键半叠 / Shift 快速移动 / 触屏长按＝右键
+  // 只认 pointerup：浏览器随后补发的 click 不能再执行一次，否则刚拿起又放回原格
+  var 长按计时 = 0, 长按已触发 = false;
   function bagTap(e) {
     var i = slotIndexFrom(e);
     if (i < 0) return;
-    // 只认指针事件：浏览器紧接着还会补发一次 click，重复执行会把刚拿起的东西又放回原格
-    if (e.type === 'pointerup') bagClickSlot(i);
+    if (e.type !== 'pointerup') return;
+    // 右键在下面的 contextmenu 里统一处理，这里跳过，避免一次右键被处理两次
+    if (e.button === 2) return;
+    if (长按已触发) { 长按已触发 = false; return; }  // 长按那一下不要再当普通点击
+    bagClickSlot(i, 0, !!(e.shiftKey));
+  }
+  function bindBagLongPress() {
+    [bagGridEl, bagHotEl].forEach(function (box) {
+      box.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse') return;       // 鼠标用真右键
+        var i = slotIndexFrom(e);
+        if (i < 0) return;
+        长按已触发 = false;
+        clearTimeout(长按计时);
+        长按计时 = setTimeout(function () {
+          长按已触发 = true;
+          bagClickSlot(i, 2, false);                 // 触屏长按＝MC 右键：拿半叠/放一个
+          if (navigator.vibrate) navigator.vibrate(30);
+        }, 420);
+      });
+      ['pointerup', 'pointercancel', 'pointermove'].forEach(function (ev) {
+        box.addEventListener(ev, function () { clearTimeout(长按计时); });
+      });
+    });
   }
 
   function closeBag() {
@@ -3880,6 +3954,16 @@
     if (e.target === bagEl && heldItem) stashHeld();
   });
   bindBagDrag();
+  bindBagLongPress();
+  // 背包格子右键＝拆分/放一个，别被全局「禁用右键菜单」挡掉
+  [bagGridEl, bagHotEl].forEach(function (box) {
+    box.addEventListener('contextmenu', function (e) {
+      var i = slotIndexFrom(e);
+      if (i < 0) return;
+      e.preventDefault(); e.stopPropagation();
+      bagClickSlot(i, 2, false);
+    });
+  });
 
   // 菜单
   var menuEl = document.getElementById('menu');
