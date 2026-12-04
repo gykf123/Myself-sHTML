@@ -1253,7 +1253,8 @@
     on: false, team: 0, beds: [true, true], bedPos: [[], []],
     spawn: [[0, 0, 0], [0, 0, 0]], genPos: [[0, 0, 0], [0, 0, 0]],
     alive: [true, true], eliminated: false, won: false,
-    kills: 0, iron: 0, gold: 0, genAt: 0
+    kills: 0, iron: 0, gold: 0, genAt: 0,
+    savedBag: null    // 进竞技场前的背包快照，退出时还原，不把永久世界的装备带进来
   };
 
   /* ===================== 5.1 背包（前 9 格＝快捷栏，与原版一致） ===================== */
@@ -1481,6 +1482,25 @@
     inv[2] = { id: 7, n: 8 };    // 木板
     inv[3] = { id: 19, n: 3 };   // 苹果
     hotbarIndex = 0;
+  }
+
+  // 起床战争初始装备：干净的一套，绝不继承永久世界/单人存档里的背包和护甲。
+  // 队色羊毛放第 2 格，方便拆自家床/堵路时也拿得到。
+  function bwKit() {
+    for (var a = 0; a < INV_SIZE; a++) inv[a] = null;
+    armor.head = armor.chest = armor.legs = armor.feet = 0;
+    armorDur.head = armorDur.chest = armorDur.legs = armorDur.feet = 0;
+    inv[0] = { id: 7, n: 64 };                          // 木板：搭路
+    inv[1] = { id: BW.team ? 77 : 76, n: 32 };          // 自家颜色羊毛
+    inv[2] = { id: 剑ID.stone, n: 1 };                  // 石剑
+    inv[3] = { id: 18, n: 1 };                          // 石镐：挖中岛钻石
+    inv[4] = { id: 19, n: 8 };                          // 苹果
+    inv[5] = { id: 58, n: 4 };                          // 火把
+    hotbarIndex = 0;
+    heldItem = null; showHeld();
+    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
+    renderHotbar(); renderVitals(); renderArmorRow();
+    if (bagEl && !bagEl.classList.contains('hide')) renderBag();
   }
 
   function bindTouches() {
@@ -2944,12 +2964,7 @@
     var sp = BW.spawn[BW.team];
     P.pos.set(sp[0], sp[1], sp[2]); P.vel.set(0, 0, 0);
     fallStartY = null; jumpStarted = false;
-    for (var i = 0; i < INV_SIZE; i++) inv[i] = null;
-    inv[0] = { id: 7, n: 32 };          // 木板：搭路去对面
-    inv[1] = { id: BW.team ? 77 : 76, n: 16 };  // 自家颜色的羊毛
-    hotbarIndex = 0;
-    renderHotbar();
-    if (bagEl && !bagEl.classList.contains('hide')) renderBag();
+    bwKit();   // 重生也用干净的统一装备，不残留上一命捡的东西
     dropPlayerToGround();
     showTip('已重生 · 守住床，去拆对面的！');
   }
@@ -5019,8 +5034,11 @@
     BW.on = true;
     BW.won = false; BW.eliminated = false; BW.kills = 0;
     BW.beds = [true, true]; BW.bedPos = [[], []];
-    BW.team = NET.myId % 2;              // 1 红队（房主），2 蓝队（访客）
-    BW.alive = [true, true]; BW.genAt = 0;
+    BW.team = NET.myId % 2;              // 0 红队，1 蓝队
+    BW.alive = [true, true]; BW.genAt = 0; BW.iron = 0; BW.gold = 0;
+    // 存一份进场前的背包，退出时还原；进场后一律用竞技场专属装备
+    BW.savedBag = 背包数据();
+    bwKit();
     P.pos.set(0, 60, 0);
     载入公共世界('BW');
     // 40 层的木板竞技场平台，先把地形铲平
@@ -5742,7 +5760,12 @@
     联机遮罩(false);
     NET.on = false;
     NET.permanent = false;
-    BW.on = false; BW.won = false; BW.eliminated = false;   // 退出起床战争
+    // 退出起床战争：还原进场前的背包/护甲，别把竞技场装备带回永久世界
+    if (BW.on && BW.savedBag) {
+      应用背包数据(BW.savedBag);
+      BW.savedBag = null;
+    }
+    BW.on = false; BW.won = false; BW.eliminated = false;
     NET.uid = ''; NET.verified = false; NET.bagTimer = 0;
     if (NET.connT) { clearInterval(NET.connT); NET.connT = null; }
     if (NET.ws) { try { NET.ws.onclose = null; NET.ws.close(); } catch (e) { } NET.ws = null; }
