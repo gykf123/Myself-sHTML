@@ -100,11 +100,12 @@
 
   /* ---------- 物品栏 ---------- */
   #hotbar{position:absolute;left:50%;bottom:10px;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);
-    display:flex;gap:4px;padding:5px;border-radius:8px;background:rgba(40,46,52,.42);
-    box-shadow:0 2px 10px rgba(0,0,0,.2);pointer-events:auto;z-index:11}
-  .slot{position:relative;width:var(--slot);height:var(--slot);border-radius:7px;background:rgba(255,255,255,.08);
-    border:2px solid rgba(255,255,255,.18);overflow:hidden}
-  .slot.sel{border-color:#fff;background:rgba(255,255,255,.26);box-shadow:0 0 0 2px rgba(0,0,0,.25) inset}
+    display:flex;gap:2px;padding:3px;border-radius:0;background:#3b3b3b;
+    border:2px solid #1a1a1a;box-shadow:0 2px 8px rgba(0,0,0,.5);pointer-events:auto;z-index:11}
+  /* MC 1.8.8 快捷栏格：方角、内凹灰底、左上亮边右下暗边 */
+  .slot{position:relative;width:var(--slot);height:var(--slot);border-radius:0;background:#8b8b8b;
+    border:2px solid #373737;box-shadow:inset 2px 2px 0 #6b6b6b, inset -2px -2px 0 #b9b9b9;overflow:hidden}
+  .slot.sel{border-color:#fff;background:#a8a8a8;box-shadow:inset 0 0 0 2px #000,0 0 0 2px #fff}
   .slot canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
   .slot b{position:absolute;right:2px;bottom:0;font-size:10px;color:#fff;text-shadow:0 1px 2px #000;opacity:.95}
   .slot img,.bslot img{width:100%;height:100%;display:block;image-rendering:pixelated}
@@ -122,17 +123,40 @@
   .tb svg{width:64%;height:64%;display:block}
   #btnBag{width:calc(var(--gb) * .62);height:calc(var(--gb) * .56);border-radius:7px;overflow:hidden;padding:0}
   #btnBag img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated;display:block}
-  .bag-panel{background:rgba(20,26,32,.97);border:1px solid rgba(255,255,255,.16);border-radius:14px;
-    padding:10px 14px 9px;display:flex;flex-direction:column;gap:5px;box-shadow:0 24px 70px rgba(0,0,0,.55);
-    max-width:96vw;max-height:96vh;overflow:auto;scrollbar-width:none}
+  .bag-panel{background:#c6c6c6;color:#3b3b3b;border:3px solid #555;border-radius:0;
+    padding:12px 14px 11px;display:flex;flex-direction:column;gap:5px;box-shadow:0 0 0 2px #2b2b2b,0 24px 70px rgba(0,0,0,.55);
+    font-family:"Courier New",monospace;max-width:96vw;max-height:96vh;overflow:auto;scrollbar-width:none}
   .bag-panel::-webkit-scrollbar{display:none}
-  .bag-title{font-size:15px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline;gap:14px}
-  .bag-title span{font-size:11px;font-weight:400;color:#8fa4b8}
-  .bag-sub{font-size:11px;color:#8fa4b8;margin-top:2px;text-align:left}
-  .bag-grid,.bag-hot{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;justify-content:center}
-  .bslot{position:relative;width:34px;height:34px;width:clamp(26px,4.1vw,40px);height:clamp(26px,4.1vw,40px);border-radius:6px;
-    background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.14);overflow:hidden}
-  .bslot.sel{border-color:#9ee87a;background:rgba(140,220,110,.2);box-shadow:0 0 0 2px rgba(0,0,0,.25) inset}
+  .bag-title{font-size:15px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline;gap:14px;color:#3b3b3b}
+  .bag-title span{font-size:11px;font-weight:400;color:#5a5a5a}
+  .bag-sub{font-size:11px;color:#5a5a5a;margin-top:2px;text-align:left}
+  .bag-grid,.bag-hot{display:grid;grid-template-columns:repeat(9,1fr);gap:2px;justify-content:center}
+  /* MC 背包格：内凹灰槽 */
+  .bslot{position:relative;width:34px;height:34px;width:clamp(26px,4.1vw,40px);height:clamp(26px,4.1vw,40px);border-radius:0;
+    background:#8b8b8b;border:2px solid #373737;box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9;overflow:hidden}
+  .bslot.sel{border-color:#fff;background:#a8a8a8;box-shadow:inset 0 0 0 2px #000}
+  .bslot b,.slot b{color:#fff}
+  /* 灰底 bag-panel 上的文字改深色，避免浅字看不清；深色 craft 工作台不受影响 */
+  .bag-panel .recipe{background:rgba(255,255,255,.28);border:1px solid #999;border-radius:0}
+  .bag-panel .recipe .rinfo>b{color:#2b2b2b}
+  .bag-panel .recipe .rinfo>small{color:#555}
+  .bag-panel .mat{color:#2e6b1f;background:rgba(120,190,90,.25)}
+  .bag-panel .mat.lack{color:#9b2f22;background:rgba(210,90,70,.18)}
+  .bag-panel .recipe button{background:#6b9b4a;color:#fff;border-radius:0}
+  .bag-panel .recipe button:disabled{background:#aaa;color:#666}
+  .bag-panel .bag-tab{background:#b0b0b0;border:2px solid #777;border-radius:0;color:#333}
+  .bag-panel .bag-tab.on{background:#8b8b8b;border-color:#fff;color:#fff}
+  .bag-panel .bag-close{background:#8b8b8b;border:2px solid #555;border-radius:0;color:#fff}
+  .bag-panel .bag-close:active{background:#6b6b6b}
+  .bag-panel .craft-result,.bag-panel .craft-hint,.bag-panel .craft-arrow{color:#444}
+  .bag-panel .craft-top{background:#b8b8b8;border-color:#888;border-radius:0}
+  /* 3×3 合成格与材料栏格子：MC 内凹灰槽 */
+  .cslot{border-radius:0;border:2px solid #373737;background:#8b8b8b;
+    box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9}
+  .cslot.out{background:#a8a8a8;border-color:#fff}
+  .bag-panel .cslot,.craft-panel .cslot{border-radius:0;border:2px solid #373737;background:#8b8b8b;
+    box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9}
+  .bag-panel .cslot.pick.sel,.craft-panel .cslot.pick.sel{border-color:#fff;background:#a8a8a8}
   /* 背包格子可点、可拖：和原版容器一样，按下即拿起 */
   .bslot{cursor:pointer}
   /* 空着的背包格保留可拖放目标，但不能被拖起 */
@@ -171,6 +195,19 @@
   .panel button{padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.1);
     color:#eaf2ff;font-size:14px}
   .panel button:active{background:rgba(255,255,255,.2)}
+  /* 独立工作台：MC 灰像素风。放在 .panel 之后并用 id 提权，避免被玻璃风覆盖 */
+  #craft .panel.craft-panel{background:#c6c6c6;color:#3b3b3b;border:3px solid #555;border-radius:0;
+    box-shadow:0 0 0 2px #2b2b2b,0 24px 70px rgba(0,0,0,.55);font-family:"Courier New",monospace}
+  #craft .craft-panel .recipe{background:rgba(255,255,255,.28);border:1px solid #999;border-radius:0}
+  #craft .craft-panel .recipe .rinfo>b{color:#2b2b2b}
+  #craft .craft-panel .recipe .rinfo>small{color:#555}
+  #craft .craft-panel .mat{color:#2e6b1f;background:rgba(120,190,90,.25)}
+  #craft .craft-panel .mat.lack{color:#9b2f22;background:rgba(210,90,70,.18)}
+  #craft .craft-panel .recipe button{background:#6b9b4a;color:#fff;border-radius:0;border:none}
+  #craft .craft-panel .recipe button:disabled{background:#aaa;color:#666}
+  #craft .craft-panel .craft-top{background:#b8b8b8;border-color:#888;border-radius:0}
+  #craft .craft-panel .craft-arrow,#craft .craft-panel .craft-result,#craft .craft-panel .craft-hint{color:#444}
+  #craft .craft-panel .bag-close{background:#8b8b8b;border:2px solid #555;border-radius:0;color:#fff;font-family:inherit}
   #loading{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
     background:#0b1016;color:#9fb3c8;font-size:13px;letter-spacing:2px}
 
