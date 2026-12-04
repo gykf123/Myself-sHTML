@@ -790,13 +790,37 @@
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
     var du = 1 / ATLAS_N;
-    // 先收集本区块内的火把（局部坐标），烘焙光照时按距离给周围面提亮。
-    // 火把很少，收集成本可忽略；没有火把就完全走老路径，零额外开销。
+    // 先收集本区块内的火把，并把光照一次性烘焙进查找表 lightMap。
+    // 这样每个面只需 O(1) 查表，不必对每个面遍历所有火把——火把多时不掉帧。
+    // 只在 buildMesh（区块 dirty）时跑一次，平时零成本。
     var torches = [];
     for (var ty = 0; ty < WH; ty++) {
       for (var tz = 0; tz < CH; tz++) {
         for (var tx = 0; tx < CH; tx++) {
           if (data[tx + tz * CH + ty * CH * CH] === 75) torches.push([tx, ty, tz]);
+        }
+      }
+    }
+    var lightMap = null;
+    if (torches.length) {
+      lightMap = new Uint8Array(CH * CH * WH);
+      var R2 = TORCH_R * TORCH_R;
+      for (var ti = 0; ti < torches.length; ti++) {
+        var t = torches[ti];
+        var x0 = Math.max(0, t[0] - TORCH_R), x1 = Math.min(CH - 1, t[0] + TORCH_R);
+        var y0 = Math.max(0, t[1] - TORCH_R), y1 = Math.min(WH - 1, t[1] + TORCH_R);
+        var z0 = Math.max(0, t[2] - TORCH_R), z1 = Math.min(CH - 1, t[2] + TORCH_R);
+        for (var ly = y0; ly <= y1; ly++) {
+          for (var lz = z0; lz <= z1; lz++) {
+            for (var lx = x0; lx <= x1; lx++) {
+              var ddx = lx - t[0], ddy = ly - t[1], ddz = lz - t[2];
+              var d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+              if (d2 > R2) continue;
+              var li = lx + lz * CH + ly * CH * CH;
+              var lv = Math.round(14 * (1 - Math.sqrt(d2) / TORCH_R));
+              if (lv > lightMap[li]) lightMap[li] = lv;
+            }
+          }
         }
       }
     }
@@ -832,18 +856,9 @@
             var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
             var u1 = u0 + du, v1 = v0 + du;
             var sh = F.s * tint;
-            // 火把烘焙光照：直接用本区块火把列表按距离提亮，静态、无实时光源。
-            // 不用全局扫描函数，避免每个面扫上千格——渣机也能流畅建网格。
-            if (torches.length) {
-              var tl = 0;
-              for (var ti = 0; ti < torches.length; ti++) {
-                var t = torches[ti];
-                var ddx = x - t[0], ddy = y - t[1], ddz = z - t[2];
-                var d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-                if (d2 > TORCH_R * TORCH_R) continue;
-                var v = Math.round(14 * (1 - Math.sqrt(d2) / TORCH_R));
-                if (v > tl) tl = v;
-              }
+            // 火把烘焙光照：O(1) 查预烘焙的 lightMap，静态、无实时光源。
+            if (lightMap) {
+              var tl = lightMap[rowBase + x];
               if (tl > 0) sh = Math.min(1.35, sh * (1 + tl / 14 * 0.9));
             }
             // 四个顶点各算一次 AO：内角更暗，立体感接近 MC，成本只在建网格时付一次
