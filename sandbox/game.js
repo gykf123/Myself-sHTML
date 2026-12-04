@@ -640,6 +640,31 @@
   ];
   var TRI = [0, 1, 2, 0, 2, 3];
 
+  // 环境光遮蔽（AO）：方块内角被相邻方块挡住光，按顶点算一份暗化系数，
+  // 在生成 mesh 时烘焙进顶点色——运行时不加任何光源、不多一次 draw call，渣机友好。
+  // 数组下标 = 该顶点周围 3 个方向上的实心方块数对应的亮度档（0 最暗、3 最亮）。
+  var AO_SHADE = [0.58, 0.73, 0.88, 1.0];
+  // data/ox/oz/cx/cz/cy 描述当前方块；F 是面定义，vv 是该面某个顶点的局部坐标。
+  function vertexAO(data, ox, oz, cx, cy, cz, F, vv) {
+    var d = F.d, a1 = -1, a2 = -1, a;
+    for (a = 0; a < 3; a++) if (!d[a]) { if (a1 < 0) a1 = a; else a2 = a; }
+    var s1 = vv[a1] ? 1 : -1, s2 = vv[a2] ? 1 : -1;
+    function solid(o1, o2) {
+      var dx = d[0], dy = d[1], dz = d[2];
+      if (a1 === 0) dx += o1; else if (a1 === 1) dy += o1; else dz += o1;
+      if (a2 === 0) dx += o2; else if (a2 === 1) dy += o2; else dz += o2;
+      var nx = cx + dx, ny = cy + dy, nz = cz + dz;
+      if (ny < 0) return 1;              // 基岩以下当实心
+      if (ny >= WH) return 0;            // 天空之上无遮挡
+      if (nx >= 0 && nx < CH && nz >= 0 && nz < CH)
+        return data[nx + nz * CH + ny * CH * CH] ? 1 : 0;
+      return getBlock(ox + nx, ny, oz + nz) ? 1 : 0;
+    }
+    var sA = solid(s1, 0), sB = solid(0, s2);
+    if (sA && sB) return AO_SHADE[0];    // 两侧都挡住，最暗的深角
+    return AO_SHADE[3 - (sA + sB + solid(s1, s2))];
+  }
+
   // 床：两格拼成一张扁床，床头那格竖起靠背，不再画成 1×1×1 的大方块。
   // 直接复用 FACES 的顶点和绕序来拼小盒子，保证每个面朝外，UV/亮度也和方块一致。
   function 床几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
@@ -756,12 +781,19 @@
             var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
             var u1 = u0 + du, v1 = v0 + du;
             var sh = F.s * tint;
+            // 四个顶点各算一次 AO：内角更暗，立体感接近 MC，成本只在建网格时付一次
+            var ao0 = vertexAO(data, ox, oz, x, y, z, F, F.v[0]);
+            var ao1 = vertexAO(data, ox, oz, x, y, z, F, F.v[1]);
+            var ao2 = vertexAO(data, ox, oz, x, y, z, F, F.v[2]);
+            var ao3 = vertexAO(data, ox, oz, x, y, z, F, F.v[3]);
+            var aoS = [ao0, ao1, ao2, ao3];
             for (var t = 0; t < 6; t++) {
               var k = TRI[t];
               var vv = F.v[k];
               P.push(x + vv[0], y + vv[1], z + vv[2]);
               U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
-              C.push(sh, sh, sh);
+              var vsh = sh * aoS[k];
+              C.push(vsh, vsh, vsh);
             }
           }
         }
@@ -5972,8 +6004,11 @@
   var netCodeEl = document.getElementById('netCode');
   var netModeEl = document.getElementById('netMode');
 
-  /* 默认中继：Cloudflare Workers 上跑的同一份中继代码，玩家不用手填 */
-  var 默认中继 = 'wss://game.fesui.xn--0iv.gay';
+  /* 默认中继：官方共享世界 SHARE1 的存档只落在 WorkBuddy Python 中继
+     （share_world.json / share_bags.json）；CF Worker 是独立 Durable Object 存档，
+     两边不互通。默认指向 WorkBuddy，避免手动填 SHARE1 的设备连到 CF 看到空档。
+     CF 仍保留在 RELAY_CHAIN 作兜底，但官方世界建议固定走第一条。 */
+  var 默认中继 = RELAY_CHAIN[0];
   if (netRelayEl) netRelayEl.value = 默认中继;
 
   try {
