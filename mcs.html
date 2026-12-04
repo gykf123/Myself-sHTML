@@ -71,7 +71,7 @@
     <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
     <label class="chk"><input type="checkbox" id="subon" checked>字幕</label>
     <button id="png" disabled>导出当前帧 PNG</button>
-    <button id="rec" class="rec" disabled>● 录制 WebM</button>
+    <button id="rec" class="rec" disabled>● 录制视频</button>
   </footer>
 </div>
 
@@ -98,7 +98,7 @@ const ORDER = ["s1_bush","s2_plaza","s3_montage","s4_zombies","s5_standoff","s6_
 /* ============ DOM ============ */
 const $ = id => document.getElementById(id);
 const cv = $("cv"), sub = $("sub"), hint = $("hint"), statusEl = $("status"), timeEl = $("time");
-const gl = cv.getContext("webgl2", {antialias:false, preserveDrawingBuffer:true, depth:true});
+const gl = cv.getContext("webgl2", {antialias:true, preserveDrawingBuffer:true, depth:true});
 if(!gl){ statusEl.textContent = "此浏览器不支持 WebGL2，请用较新的 Chrome / Edge / Firefox"; throw new Error("no webgl2"); }
 
 /* ============ 观感常量（与软渲染器 preview_script.py 一致） ============ */
@@ -145,9 +145,11 @@ in vec2 vUV;
 in float vDepth;
 uniform sampler2D uAtlas;
 uniform vec3 uCamWorld;
+uniform vec3 uSunDir,uSunCol,uAmbSky,uAmbGnd,uHorizon,uZenith;
+uniform float uSunInt,uAmbInt;
+uniform vec3 uPointPos,uPointCol;
+uniform float uPointInt;
 out vec4 o;
-const vec3 SKYA=vec3(0.72,0.85,1.00),GNDA=vec3(0.50,0.42,0.34);
-const vec3 FOGC=vec3(0.78,0.85,0.92),SUN=vec3(-0.4009,0.8018,0.3007);
 void main(){
   // 背面剔除：与软渲染器一致，用顶点法线朝向（绕序不可靠）
   vec3 nd=normalize(vNrmView);
@@ -155,14 +157,22 @@ void main(){
   // 着色法线：几何面法线（世界系），统一朝向相机，flat shading
   vec3 gn=normalize(cross(dFdx(vWorld),dFdy(vWorld))+vec3(1e-10));
   if(dot(gn,uCamWorld-vWorld)<0.0) gn=-gn;
-  float lam=max(0.0,dot(gn,SUN));
-  vec3 amb=GNDA+(SKYA-GNDA)*(0.5+0.5*gn.y);
-  vec3 shade=SUN_INT_CONST*lam+AMB_INT_CONST*amb;
+  vec3 L=normalize(uSunDir);
+  float lam=max(0.0,dot(gn,L));
+  // 点光（篝火）：距离平方衰减
+  vec3 pt=vec3(0.0);
+  if(uPointInt>0.0){
+    vec3 dv=uPointPos-vWorld;
+    float d2=dot(dv,dv);
+    float att=uPointInt/(1.0+0.6*d2+0.12*d2*d2);
+    pt=uPointCol*max(0.0,dot(gn,normalize(dv)))*att;
+  }
+  vec3 amb=uAmbGnd+(uAmbSky-uAmbGnd)*(0.5+0.5*gn.y);
+  vec3 shade=uSunCol*(uSunInt*lam)+uAmbInt*amb+pt;
   vec3 alb=texture(uAtlas,vec2(vUV.x,1.0-vUV.y)).rgb;
   float fg=smoothstep(FOG_NEAR_CONST,FOG_FAR_CONST,vDepth);
-  o=vec4(mix(alb*shade,FOGC,fg),1.0);
-}`.replace(/SUN_INT_CONST/g,SUN_INT.toFixed(4)).replace(/AMB_INT_CONST/g,AMB_INT.toFixed(4))
-   .replace(/FOG_NEAR_CONST/g,FOG_NEAR.toFixed(2)).replace(/FOG_FAR_CONST/g,FOG_FAR.toFixed(2));
+  o=vec4(mix(alb*shade,uHorizon,fg),1.0);
+}`.replace(/FOG_NEAR_CONST/g,FOG_NEAR.toFixed(2)).replace(/FOG_FAR_CONST/g,FOG_FAR.toFixed(2));
 
 const VS_SKY=`#version 300 es
 in vec2 aXY; out vec2 vNdc;
@@ -170,7 +180,7 @@ void main(){vNdc=aXY;gl_Position=vec4(aXY,0.999999,1.0);}`;
 const FS_SKY=`#version 300 es
 precision highp float;
 in vec2 vNdc;
-uniform vec3 uCamUp;
+uniform vec3 uCamUp,uZenith,uHorizon;
 uniform float uTan,uAspect;
 out vec4 o;
 void main(){
@@ -179,14 +189,126 @@ void main(){
   float ry=dot(rv,uCamUp);
   float st=clamp(ry/0.45,0.0,1.0);
   st=st*st*(3.0-2.0*st);
-  o=vec4(mix(vec3(0.78,0.85,0.92),vec3(0.45,0.62,0.85),st),1.0);
+  o=vec4(mix(uHorizon,uZenith,st),1.0);
 }`;
 const mainP=prog(VS_MAIN,FS_MAIN), skyP=prog(VS_SKY,FS_SKY);
 const MU={mover:gl.getUniformLocation(mainP,"uMover"),view:gl.getUniformLocation(mainP,"uView"),
   proj:gl.getUniformLocation(mainP,"uProj"),atlas:gl.getUniformLocation(mainP,"uAtlas"),
-  camWorld:gl.getUniformLocation(mainP,"uCamWorld")};
+  camWorld:gl.getUniformLocation(mainP,"uCamWorld"),
+  sunDir:gl.getUniformLocation(mainP,"uSunDir"),sunCol:gl.getUniformLocation(mainP,"uSunCol"),
+  ambSky:gl.getUniformLocation(mainP,"uAmbSky"),ambGnd:gl.getUniformLocation(mainP,"uAmbGnd"),
+  horizon:gl.getUniformLocation(mainP,"uHorizon"),zenith:gl.getUniformLocation(mainP,"uZenith"),
+  sunInt:gl.getUniformLocation(mainP,"uSunInt"),ambInt:gl.getUniformLocation(mainP,"uAmbInt"),
+  pointPos:gl.getUniformLocation(mainP,"uPointPos"),pointCol:gl.getUniformLocation(mainP,"uPointCol"),
+  pointInt:gl.getUniformLocation(mainP,"uPointInt")};
 const SU={up:gl.getUniformLocation(skyP,"uCamUp"),tan:gl.getUniformLocation(skyP,"uTan"),
-  aspect:gl.getUniformLocation(skyP,"uAspect")};
+  aspect:gl.getUniformLocation(skyP,"uAspect"),
+  zenith:gl.getUniformLocation(skyP,"uZenith"),horizon:gl.getUniformLocation(skyP,"uHorizon")};
+
+/* ============ 昼夜氛围表（Mine-imator 级观感） ============ */
+const MOODS={
+  day:  {sunDir:[-0.40,0.80,0.30],sunCol:[1.00,1.00,1.00],sunInt:0.62,
+         ambSky:[0.72,0.85,1.00],ambGnd:[0.50,0.42,0.34],ambInt:0.58,
+         zenith:[0.45,0.62,0.85],horizon:[0.78,0.85,0.92]},
+  dusk: {sunDir:[-0.65,0.30,0.25],sunCol:[1.00,0.72,0.44],sunInt:0.55,
+         ambSky:[0.60,0.50,0.63],ambGnd:[0.42,0.32,0.30],ambInt:0.55,
+         zenith:[0.30,0.28,0.52],horizon:[0.93,0.58,0.34]},
+  night:{sunDir:[0.30,0.75,0.35],sunCol:[0.45,0.55,0.85],sunInt:0.34,
+         ambSky:[0.24,0.30,0.48],ambGnd:[0.16,0.18,0.24],ambInt:0.50,
+         zenith:[0.08,0.11,0.26],horizon:[0.26,0.33,0.50]},
+};
+const SCENE_MOOD={s1_bush:"day",s2_plaza:"day",s3_montage:"day",
+  s4_zombies:"dusk",s5_standoff:"dusk",s6_slash:"night",s7_campfire:"night"};
+/* 点光：s7 篝火（世界坐标，从包 mover 数据读取） */
+const SCENE_POINT={s7_campfire:{pos:[0,0.7,-1.1],col:[1.00,0.62,0.28],int:1.15},
+  s6_slash:{pos:[0,0.7,-1.1],col:[1.00,0.62,0.28],int:1.0}};
+
+/* ============ AO 接地软阴影（Mine-imator 风格椭圆） ============ */
+const VS_AO=`#version 300 es
+in vec2 aXY;
+uniform mat4 uVP;
+uniform vec3 uCenter;
+uniform float uRx,uRz,uY;
+out vec2 vXY;
+void main(){
+  vXY=aXY;
+  vec3 w=uCenter+vec3(aXY.x*uRx,0.0,aXY.y*uRz)+vec3(0.0,uY,0.0);
+  gl_Position=uVP*vec4(w,1.0);
+}`;
+const FS_AO=`#version 300 es
+precision highp float;
+in vec2 vXY;
+uniform float uOpacity;
+out vec4 o;
+void main(){
+  float d=length(vXY);
+  float a=(1.0-smoothstep(0.35,1.0,d));
+  a=a*a*uOpacity*0.42;
+  o=vec4(0.0,0.0,0.0,a);
+}`;
+const aoP=prog(VS_AO,FS_AO);
+const AU={vp:gl.getUniformLocation(aoP,"uVP"),center:gl.getUniformLocation(aoP,"uCenter"),
+  rx:gl.getUniformLocation(aoP,"uRx"),rz:gl.getUniformLocation(aoP,"uRz"),
+  y:gl.getUniformLocation(aoP,"uY"),op:gl.getUniformLocation(aoP,"uOpacity")};
+const aoVAO=gl.createVertexArray();
+gl.bindVertexArray(aoVAO);
+const aoBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,aoBuf);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+gl.bindVertexArray(null);
+
+/* ============ 粒子（蝴蝶花粉 / 风中花瓣） ============ */
+const VS_PT=`#version 300 es
+in vec3 aPos;
+in float aSize;
+uniform mat4 uVP;
+uniform float uFl,uH;
+out float vDummy;
+void main(){
+  vec4 vp=uVP*vec4(aPos,1.0);
+  gl_Position=vp;
+  float depth=max(0.1,-vp.z);
+  gl_PointSize=clamp(aSize*uFl*uH*0.5/depth,2.0,12.0);
+}`;
+const FS_PT=`#version 300 es
+precision highp float;
+uniform vec3 uCol;
+uniform float uAlpha;
+out vec4 o;
+void main(){
+  vec2 p=gl_PointCoord*2.0-1.0;
+  float d=length(p);
+  if(d>1.0) discard;
+  float a=(1.0-smoothstep(0.45,1.0,d))*uAlpha;
+  o=vec4(uCol,a);
+}`;
+const ptP=prog(VS_PT,FS_PT);
+const PU={vp:gl.getUniformLocation(ptP,"uVP"),fl:gl.getUniformLocation(ptP,"uFl"),
+  h:gl.getUniformLocation(ptP,"uH"),col:gl.getUniformLocation(ptP,"uCol"),
+  alpha:gl.getUniformLocation(ptP,"uAlpha")};
+const ptVAO=gl.createVertexArray();
+gl.bindVertexArray(ptVAO);
+const ptBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,ptBuf);
+gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,16,0);
+gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,1,gl.FLOAT,false,16,12);
+gl.bindVertexArray(null);
+
+function particleVerts(sys,f,out){
+  const n=sys.count;
+  for(let i=0;i<n;i++){
+    const ph=(f-sys.start)*0.06+i*2.39996;
+    const x=sys.cx+sys.rx*0.8*Math.sin(ph*1.13+i*1.7);
+    let y;
+    if(sys.kind==="petal"){
+      const cyc=(ph*0.12+i/n)%1.0;
+      y=sys.cy+sys.ry*(0.55-cyc);          // 花瓣缓慢飘落循环
+    }else{
+      y=sys.cy+sys.ry*0.55*Math.sin(ph*0.83+i*2.3);   // 花粉绕源飘浮
+    }
+    const z=sys.cz+sys.rz*0.8*Math.cos(ph*0.97+i*1.1);
+    out.push(x,y,z,0.10);
+  }
+}
 const skyVAO=gl.createVertexArray();
 gl.bindVertexArray(skyVAO);
 const skyBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuf);
@@ -234,6 +356,26 @@ async function loadFiles(fileList){
       const meta=new Float32Array(await rd(pkg.camera.meta_file));
       const png=new Uint8Array(await rd(pkg.textures[0].file));
       const bmp=await createImageBitmap(new Blob([png],{type:"image/png"}));
+      // AO 接地软阴影 [frames][n][5]=(cx,cz,rx,rz,opacity)
+      let ao=null,aoN=0;
+      try{
+        const ab=new Float32Array(await rd("ao.bin"));
+        aoN=pkg.ao?pkg.ao.shape[1]:0;
+        ao=ab;
+      }catch(e){}
+      // 粒子发射器（每记录 24 floats）
+      let psystems=[];
+      try{
+        const pb=new Float32Array(await rd("particles.bin"));
+        for(const sys of (pkg.particles?pkg.particles.systems:[])){
+          const i=pkg.particles.systems.indexOf(sys)*24;
+          psystems.push({kind:sys.kind,start:sys.start_frame|0,end:sys.end_frame|0,
+            count:Math.min(sys.count|0,24),
+            cx:pb[i+5],cy:pb[i+6],cz:pb[i+7],
+            rx:pb[i+8],ry:pb[i+9],rz:pb[i+10],
+            col:[pb[i+17],pb[i+18],pb[i+19]]});
+        }
+      }catch(e){}
       const vbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);gl.bufferData(gl.ARRAY_BUFFER,verts,gl.STATIC_DRAW);
       const ebo=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ebo);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx32,gl.STATIC_DRAW);
       const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -245,11 +387,15 @@ async function loadFiles(fileList){
       bmp.close?.();
       out.push({name:pkg.name,title:pkg.title,F:pkg.frames,fps:pkg.fps,dur:pkg.duration,
         groups:pkg.meshes.groups,vao:makeVAO(vbo,ebo),tex,movers,cam,meta,
-        moff:pkg.movers.groups.map(g=>g.mat.offset/4)});
+        moff:pkg.movers.groups.map(g=>g.mat.offset/4),ao,aoN,psystems});
     }catch(e){console.error(e);statusEl.textContent=`解析 ${f.name} 失败：${e.message}`;}
   }
   if(!out.length)return;
-  scenes=out; cur=0; frame=0; acc=0;
+  // 追加去重：多次选择文件时累积，而不是覆盖；按全片顺序排序
+  const have=new Set(scenes.map(s=>s.name));
+  for(const s of out) if(!have.has(s.name)) scenes.push(s);
+  scenes.sort((a,b)=>ORDER.indexOf(a.name)-ORDER.indexOf(b.name));
+  cur=0; frame=0; acc=0;
   const sel=$("scene");sel.innerHTML="";
   scenes.forEach((s,i)=>{const o=document.createElement("option");o.value=i;o.textContent=`${i+1}. ${s.title}`;sel.appendChild(o);});
   sel.disabled=false;
@@ -273,12 +419,25 @@ function render(){
              -(s.cam[co+1]*t[0]+s.cam[co+5]*t[1]+s.cam[co+9]*t[2]),
              -(s.cam[co+2]*t[0]+s.cam[co+6]*t[1]+s.cam[co+10]*t[2])];
   const viewM=trans16(s.cam,co), projM=perspective(fov,aspect,near,far);
+  const VPm=new Float32Array(16);
+  // VP = proj*view（列主序相乘）
+  {
+    const a=projM,b=viewM;
+    for(let c=0;c<4;c++)for(let r=0;r<4;r++){
+      let s2=0;for(let k=0;k<4;k++)s2+=a[k*4+r]*b[c*4+k];
+      VPm[c*4+r]=s2;
+    }
+  }
+  // 昼夜氛围 + 篝火点光
+  const mood=MOODS[SCENE_MOOD[s.name]||"day"];
+  const pt=SCENE_POINT[s.name];
   // 天空
   gl.disable(gl.DEPTH_TEST);gl.depthMask(false);
   gl.useProgram(skyP);
-  // 相机上方向（世界系）= 视图矩阵左上 3x3 的第 1 列（行主序索引 1,5,9）
-  gl.uniform3f(SU.up,s.cam[co+1],s.cam[co+5],s.cam[co+9]); window.__camUp=[s.cam[co+1],s.cam[co+5],s.cam[co+9]];window.__fov=fov;window.__tan=fl;
-  gl.uniform1f(SU.tan,fl);gl.uniform1f(SU.aspect,aspect);
+  gl.uniform3f(SU.up,s.cam[co+1],s.cam[co+5],s.cam[co+9]);
+  gl.uniform1f(SU.tan,Math.tan(fov/2));gl.uniform1f(SU.aspect,aspect);
+  gl.uniform3fv(SU.zenith,new Float32Array(mood.zenith));
+  gl.uniform3fv(SU.horizon,new Float32Array(mood.horizon));
   gl.bindVertexArray(skyVAO);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   // 几何
   gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LESS);
@@ -286,6 +445,17 @@ function render(){
   gl.uniformMatrix4fv(MU.view,false,viewM);
   gl.uniformMatrix4fv(MU.proj,false,projM);
   gl.uniform3fv(MU.camWorld,new Float32Array(eye));
+  gl.uniform3fv(MU.sunDir,new Float32Array(mood.sunDir));
+  gl.uniform3fv(MU.sunCol,new Float32Array(mood.sunCol));
+  gl.uniform3fv(MU.ambSky,new Float32Array(mood.ambSky));
+  gl.uniform3fv(MU.ambGnd,new Float32Array(mood.ambGnd));
+  gl.uniform3fv(MU.horizon,new Float32Array(mood.horizon));
+  gl.uniform3fv(MU.zenith,new Float32Array(mood.zenith));
+  gl.uniform1f(MU.sunInt,mood.sunInt);
+  gl.uniform1f(MU.ambInt,mood.ambInt);
+  gl.uniform3fv(MU.pointPos,new Float32Array(pt?pt.pos:[0,0,0]));
+  gl.uniform3fv(MU.pointCol,new Float32Array(pt?pt.col:[0,0,0]));
+  gl.uniform1f(MU.pointInt,pt?pt.int:0.0);
   gl.uniform1i(MU.atlas,0);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,s.tex);
   gl.bindVertexArray(s.vao);
@@ -293,6 +463,45 @@ function render(){
     const gg=s.groups[g];
     gl.uniformMatrix4fv(MU.mover,false,trans16(s.movers,s.moff[g]+f*16));
     gl.drawElements(gl.TRIANGLES,gg.index_count,gl.UNSIGNED_INT,gg.index_offset*4);
+  }
+  // AO 接地软阴影（乘暗混合，随帧跟随角色）
+  if(s.ao&&s.aoN>0){
+    gl.useProgram(aoP);
+    gl.uniformMatrix4fv(AU.vp,false,VPm);
+    gl.uniform1f(AU.y,0.03);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ZERO,gl.SRC_ALPHA);
+    gl.depthMask(false);gl.depthFunc(gl.LEQUAL);
+    gl.bindVertexArray(aoVAO);
+    for(let i=0;i<s.aoN;i++){
+      const cx=s.ao[(f*s.aoN+i)*5],cz=s.ao[(f*s.aoN+i)*5+1],
+            rx=s.ao[(f*s.aoN+i)*5+2],rz=s.ao[(f*s.aoN+i)*5+3],
+            op=s.ao[(f*s.aoN+i)*5+4];
+      if(op<=0||rx<=0)continue;
+      gl.uniform3f(AU.center,cx,0,cz);
+      gl.uniform1f(AU.rx,rx);gl.uniform1f(AU.rz,rz);
+      gl.uniform1f(AU.op,op);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    }
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);gl.depthFunc(gl.LESS);
+  }
+  // 粒子（花粉/花瓣，gl.POINTS）
+  if(s.psystems.length){
+    const arr=[];
+    for(const sys of s.psystems) if(f>=sys.start&&f<sys.end) particleVerts(sys,f,arr);
+    if(arr.length){
+      gl.useProgram(ptP);
+      gl.uniformMatrix4fv(PU.vp,false,VPm);
+      gl.uniform1f(PU.fl,fl);gl.uniform1f(PU.h,H);
+      gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);gl.depthFunc(gl.LEQUAL);
+      gl.bindVertexArray(ptVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER,ptBuf);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.POINTS,0,arr.length/4);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);gl.depthFunc(gl.LESS);
+    }
   }
   gl.bindVertexArray(null);
   // 字幕：全片时间轴
@@ -352,24 +561,44 @@ $("png").addEventListener("click",()=>{
     a.download=`${scenes[cur].name}_f${frame}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);});
 });
 function pickMime(){
-  for(const m of ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"]) if(MediaRecorder.isTypeSupported(m)) return m;
+  if(!window.MediaRecorder) return null;
+  // iOS Safari 只支持 video/mp4(H.264)；桌面 Chrome/Edge/Firefox 支持 webm。
+  // mp4 优先：Safari 和桌面都兼容（桌面 Chrome 也认 mp4 编码时用它，统一文件格式更省事）。
+  for(const m of ["video/mp4;codecs=avc1.42E01E","video/mp4;codecs=avc1","video/mp4",
+                  "video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"])
+    if(MediaRecorder.isTypeSupported(m)) return m;
+  // 极老 Safari 可能 isTypeSupported 全 false 但仍可录制：返回空串走浏览器默认编码
   return "";
 }
+const MIME_EXT=m=>m&&m.includes("mp4")?"mp4":"webm";
 $("rec").addEventListener("click",()=>{
   if(recorder){recorder.stop();return;}
   if(!scenes.length)return;
+  if(!window.MediaRecorder){
+    statusEl.textContent="此浏览器不支持 MediaRecorder：请用「导出当前帧 PNG」，或换 Chrome/Edge/Safari 14.3+";
+    return;
+  }
+  if(!cv.captureStream){
+    statusEl.textContent="此浏览器不支持 canvas.captureStream：请逐帧用「导出当前帧 PNG」";
+    return;
+  }
   const mime=pickMime();
-  if(!mime){statusEl.textContent="浏览器不支持 MediaRecorder";return;}
+  if(mime===null)return;
   const stream=cv.captureStream(scenes[cur].fps);
-  recorder=new MediaRecorder(stream,{mimeType:mime});
+  try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:{});}
+  catch(e){ // Safari 兜底：不指定 mimeType 再试一次
+    try{recorder=new MediaRecorder(stream);}catch(e2){recorder=null;}
+  }
+  if(!recorder){statusEl.textContent="MediaRecorder 初始化失败：请逐帧用「导出当前帧 PNG」";return;}
   recChunks=[];
   recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data);};
   recorder.onstop=()=>{
-    const b=new Blob(recChunks,{type:"video/webm"}),a=document.createElement("a");
-    a.href=URL.createObjectURL(b);a.download="苦力怕的花.webm";a.click();
+    const realType=(recorder&&recorder.mimeType)||mime||"";
+    const b=new Blob(recChunks,{type:realType||"video/mp4"}),a=document.createElement("a");
+    a.href=URL.createObjectURL(b);a.download=`苦力怕的花.${MIME_EXT(realType)}`;a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-    recorder=null;$("rec").textContent="● 录制 WebM";
-    statusEl.textContent=`已导出 WebM（${(b.size/1048576).toFixed(1)} MB）`;
+    recorder=null;$("rec").textContent="● 录制视频";
+    statusEl.textContent=`已导出 ${MIME_EXT(realType).toUpperCase()}（${(b.size/1048576).toFixed(1)} MB）`;
   };
   recorder.start();$("rec").textContent="■ 停止录制";
   statusEl.textContent="录制中：正在按播放速度渲染，建议 1× 播放并全片顺序播放…";
