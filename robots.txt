@@ -7,5 +7,6 @@ Disallow: /chat/
 Disallow: /verify/
 Disallow: /preview/
 Disallow: /tool/minecraft-search/items/detail.html
+Disallow: /mcs.html
 
 Sitemap: https://fesui.xn--0iv.gay/sitemap.xml
