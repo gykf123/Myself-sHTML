@@ -2153,12 +2153,30 @@
     };
   }
 
+  // 刷怪亮度：MC 原版规则是「亮度 ≤ 7 才刷怪」。这里用现有的昼夜 + 露天
+  // 近似一个 0~15 的亮度值；等火把方块上线后，再在这里叠加火把光照即可。
+  // 露天白天=15、露天夜晚=4（月光）、地下=0；头顶有方块即视为遮蔽。
+  function spawnLight(x, y, z) {
+    var 露天 = true;
+    for (var yy = y + 1; yy < WH; yy++) {
+      if (getBlock(x, yy, z)) { 露天 = false; break; }
+    }
+    if (!露天) {
+      // 地下：火把的光照后由此处叠加；目前只留基础 0
+      var l = 0;
+      if (typeof 火把亮度 === 'function') l = Math.max(l, 火把亮度(x, y, z));
+      return l;
+    }
+    return isNight ? 4 : 15;
+  }
+
   function trySpawnMob() {
     if (mobs.length >= (isNight ? 9 : 6)) return;
     var 地下 = P.pos.y < surfaceH(Math.floor(P.pos.x), Math.floor(P.pos.z)) - 5;
-    for (var attempt = 0; attempt < 8; attempt++) {
+    for (var attempt = 0; attempt < 12; attempt++) {
       var a = Math.random() * Math.PI * 2;
-      var r = 7 + Math.random() * (地下 ? 10 : 15);
+      // MC 刷怪距离：玩家周围 24~44 格之间；太近不贴脸刷，太远不刷
+      var r = 24 + Math.random() * 20;
       var x = Math.floor(P.pos.x + Math.cos(a) * r);
       var z = Math.floor(P.pos.z + Math.sin(a) * r);
       var cx = Math.floor(x / CH), cz = Math.floor(z / CH);
@@ -2176,6 +2194,8 @@
       }
       if (gy < 1 || gy >= WH - 3) continue;
       if (getBlock(x, gy + 1, z) || getBlock(x, gy + 2, z)) continue;
+      // 亮度限制：太亮的地方不刷怪（白天露天 15、火把附近会被后续光照抬高）
+      if (spawnLight(x, gy + 1, z) > 7) continue;
       mobs.push(createMob(x + 0.5, gy + 1.02, z + 0.5, 地下 ? 'cave' : 'slime'));
       return;
     }
