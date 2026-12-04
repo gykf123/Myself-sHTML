@@ -2476,7 +2476,7 @@
     }
   }
 
-  // 只找目标、不产生伤害：挖掘循环用它判断「这一下该打怪还是挖方块」
+  // 只找目标、不产生伤害：挖掘循环用它判断「这一下该打怪 / 打玩家 / 挖方块」
   function attackTarget() {
     var origin = aimOrigin();
     var dir = aimDir();
@@ -2491,6 +2491,21 @@
       var dot = (dx * dir.x + dy * dir.y + dz * dir.z) / (d || 1);
       if (dot < 0.66) continue;
       if (d < bestD) { bestD = d; best = m; }
+    }
+    // PVP：联机时其他玩家也是攻击目标，取准星前最近的那个
+    if (NET.on) {
+      for (var pid in NET.peers) {
+        var a = NET.peers[pid];
+        if (!a.g.visible) continue;
+        var pdx = a.pos.x - origin.x;
+        var pdy = (a.pos.y + 1.0) - origin.y;   // 方块人中心在脚上 1 格
+        var pdz = a.pos.z - origin.z;
+        var pd = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+        if (pd > 4.4) continue;
+        var pdot = (pdx * dir.x + pdy * dir.y + pdz * dir.z) / (pd || 1);
+        if (pdot < 0.66) continue;
+        if (pd < bestD) { bestD = pd; best = { peer: a, peerId: pid, pos: a.pos }; }
+      }
     }
     return best;
   }
@@ -2507,6 +2522,16 @@
     swing();
     if (!best) { if (!silent) sfx(220, 0.05, 'sawtooth', 0.05); return; }
     attackCd = 0.3;   // 按下那一下和按住连击共用同一个节奏，不会一帧打两下
+    if (best.peer) {
+      // PVP：伤害交给挨打的那台客户端自己结算（血量和护甲都是各管各的），
+      // 中继只负责把这一拳广播给房间里的人。
+      netSend({ t: 'pvp', to: +best.peerId, n: weaponDamage(), dx: dir.x, dz: dir.z });
+      best.peer.hurt = 0.28;
+      spawnParticles(best.peer.pos.x, best.peer.pos.y + 1.0, best.peer.pos.z, '#ff6b6b', 8);
+      sfx(150, 0.09, 'square', 0.12);
+      vibrate(25);
+      return;
+    }
     if (best.remote) {
       // 客机：伤害结算交给房主，本地只放特效
       best.hurt = 0.28;
@@ -5192,6 +5217,13 @@
       a.g.position.copy(a.pos);
       a.g.rotation.y = a.yaw;
       a.g.visible = a.pos.lengthSq() > 0;
+      // 挨打闪一下（PVP 和旁观反馈共用）
+      if (a.hurt > 0) {
+        a.hurt -= dt;
+        a.g.scale.setScalar(1 + Math.sin(a.hurt * 50) * 0.08);
+      } else if (a.g.scale.x !== 1) {
+        a.g.scale.setScalar(1);
+      }
       if (a.mv) a.ph += dt * 9.5; else a.ph *= Math.pow(0.02, dt);
       var sw = Math.sin(a.ph) * (a.mv ? 0.62 : 0.05);
       a.legL.rotation.x = sw; a.legR.rotation.x = -sw;
@@ -5394,6 +5426,20 @@
         if (m.to === NET.myId) {
           damagePlayer(m.n || 2, m.dx, m.dz);
           flashDamage(false);
+        }
+        break;
+      case 'pvp':
+        // 玩家对战：只有挨打的人扣血（护甲/死亡掉落都在他那边的 damagePlayer 里算）
+        // 中继转发时 id 可能从数字变成字符串，统一转成数字比
+        if (Number(m.to) === NET.myId) {
+          damagePlayer(m.n || 1, m.dx, m.dz);
+          break;
+        }
+        // 旁观看别人挨打：闪一下 + 喷血粒，和打怪的反馈一致
+        var vp = NET.peers[m.to];
+        if (vp) {
+          vp.hurt = 0.28;
+          spawnParticles(vp.pos.x, vp.pos.y + 1.0, vp.pos.z, '#ff6b6b', 6);
         }
         break;
       case 'bye':
@@ -5969,6 +6015,8 @@
       return { sec: Math.round(t * 100) / 100, left: getBlock(x, y, z) };
     },
     hit: function () { return currentHit(); },
+    pvpTarget: function () { var t = attackTarget(); return t && t.peerId ? t.peerId : null; },
+    pvpAttack: function () { attack(true); },
     sel: function () { return inv[hotbarIndex]; },
     look: function (yaw, pitch) { P.yaw = yaw; P.pitch = pitch; clampPitch(); },
     teleport: function (x, y, z) {
