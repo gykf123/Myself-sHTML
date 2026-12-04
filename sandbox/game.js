@@ -67,6 +67,7 @@
     23: { name: '钻石',   icon: 'diamond',kind: 'mat' },
     24: { name: '煤炭',   icon: 'coal',   kind: 'mat' },
     25: { name: '钻石镐', icon: 'diamond',kind: 'tool', tool: 'pick', speed: 8, tier: 4 },
+    57: { name: '铁镐',   icon: 'iron',   kind: 'tool', tool: 'pick', speed: 6, tier: 3 },
     26: { name: '金锭',   icon: 'gold',   kind: 'mat' },
     27: { name: '床',     icon: 'bed',    kind: 'bed', place: 16 },
     28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 },
@@ -3248,6 +3249,7 @@
     // 少了这一档，开局徒手挖石头太磨人，石镐又得先有石头，死锁
     { out: [17, 1], need: [[7, 3], [16, 2]],           desc: '木镐：徒手挖石头 7.5 秒，木镐 3.75 秒' },
     { out: [18, 1], need: [[9, 3], [16, 2]],           desc: '石镐：挖石头比徒手快 4 倍，能挖出铁和煤' },
+    { out: [57, 1], need: [[22, 3], [16, 2]],          desc: '铁镐：挖矿比石镐快，能挖出金矿和钻石' },
     { out: [21, 1], need: [[20, 1], [7, 1]],           desc: '生肉烤熟，恢复 8 点饥饿' },
     { out: [26, 3], need: [[22, 2], [24, 3]],          desc: '铁锭 + 煤炭熔成金锭（本作没有熔炉，用合成代替）' },
     { out: [25, 1], need: [[23, 3], [22, 2], [16, 2]], desc: '钻石镐：毕业工具，挖矿飞快' },
@@ -3305,6 +3307,7 @@
     { out: [15, 1], shape: ['XX', 'XX'], key: { X: 7 }, desc: '2×2 木板 → 工作台' },
     { out: [17, 1], shape: ['XXX', ' S ', ' S '], key: { X: 7, S: 16 }, desc: '木镐' },
     { out: [18, 1], shape: ['XXX', ' S ', ' S '], key: { X: 9, S: 16 }, desc: '石镐' },
+    { out: [57, 1], shape: ['XXX', ' S ', ' S '], key: { X: 22, S: 16 }, desc: '铁镐' },
     { out: [25, 1], shape: ['XXX', ' S ', ' S '], key: { X: 23, S: 16 }, desc: '钻石镐' },
     { out: [28, 1], shape: ['XX', 'SX', 'S '], key: { X: 22, S: 16 }, desc: '铁斧' },
     { out: [26, 3], need: [[22, 2], [24, 3]], desc: '铁锭+煤 → 金锭' },
