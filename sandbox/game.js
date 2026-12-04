@@ -5403,9 +5403,12 @@
   }
 
   function netRoomUrl(relay, room) {
-    // 中继地址里可能带 ?sharecode=xxx 查询串（网关鉴权用），路径要插在它前面
+    // 中继地址里可能带 ?sharecode=xxx 查询串（网关鉴权用），路径要插在它前面。
+    // 去掉查询串后如果尾巴还留着 '/'（比如 https://host/?sharecode=xxx），
+    // 再拼 '/room/' 会变成 '//room/'，服务器 404、握手直接失败——必须裁掉。
     var q = '', i = relay.indexOf('?');
     if (i >= 0) { q = relay.slice(i); relay = relay.slice(0, i); }
+    relay = relay.replace(/\/+$/, '');
     return relay + '/room/' + encodeURIComponent(String(room || '').toUpperCase()) + q;
   }
 
