@@ -5334,6 +5334,8 @@
   }
 
   function netLeave(silent) {
+    // 退联机/关页面前，把节流窗口里攒着的背包改动补发出去，不然最后一秒捡的东西丢了
+    if (saveDirty && NET.on && NET.permanent && NET.verified && NET.uid) 上报背包();
     联机遮罩(false);
     NET.on = false;
     NET.permanent = false;
@@ -5618,13 +5620,20 @@
       fpsAcc = 0; fpsFrames = 0; statTimer = 0;
       updateStats(fpsShown);
     }
-    if (NET.permanent && NET.verified && NET.uid && saveDirty) {
-      // 1 秒节流，避免连续操作刷屏
-      if (Date.now() - NET.bagTimer > 1000) { if (上报背包()) NET.bagTimer = Date.now(); }
-    }
+    // 共享背包上报：官方世界且已验证账号走服务器，10 秒节流，退出时另有补发。
+    // 注意 saveDirty 必须和本地存档分开处理——以前 saveGame() 在官方世界直接 return、
+    // 却把 dirty 清掉了，导致节流窗口内捡的东西永远发不出去（跨设备不同步的真凶）。
+    // 现在官方世界只靠上报成功清 dirty，节流没到就留着下一帧补报，绝不吞改动。
     if (saveDirty) {
-      saveGame();
-      saveDirty = false;
+      if (NET.permanent && NET.verified && NET.uid) {
+        if (Date.now() - NET.bagTimer > 10000) {
+          if (上报背包()) NET.bagTimer = Date.now();   // 上报背包()内部会清 dirty
+        }
+        // 节流没到：dirty 保持 true，下一帧继续尝试
+      } else {
+        saveGame();
+        saveDirty = false;
+      }
     }
   }
 
@@ -6432,6 +6441,11 @@
   };
 
   window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // 关标签/切后台时补发背包：10 秒节流窗口内攒的改动，离开时一并发出
+  window.addEventListener('pagehide', function () {
+    if (saveDirty && NET.on && NET.permanent && NET.verified && NET.uid) 上报背包();
+  });
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('touchmove', function (e) {
     if (e.target === document.body || e.target === canvas) e.preventDefault();
