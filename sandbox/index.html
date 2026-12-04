@@ -661,6 +661,23 @@
   </div>
 </div>
 
+<!-- 起床战争商店：B 键打开，用资源点收的铁锭换装备 -->
+<div class="overlay hide" id="bwShop">
+  <div class="panel craft-panel" style="padding:16px;min-width:280px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <b style="font-size:15px">起床战争 · 商店</b>
+      <button id="bwShopClose" style="font-size:11px;padding:4px 10px">关 闭</button>
+    </div>
+    <div style="font-size:12px;margin-bottom:10px">铁锭：<b id="bwIron">0</b>（站在自家资源点每 10 秒 +1）</div>
+    <div style="display:grid;gap:6px">
+      <button data-buy="plank">木板 ×16 — 8 铁</button>
+      <button data-buy="wool">自家羊毛 ×16 — 8 铁</button>
+      <button data-buy="pick">铁镐 ×1 — 24 铁</button>
+      <button data-buy="apple">苹果 ×4 — 12 铁</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay hide" id="craft">
   <div class="panel craft-panel">
     <div style="display:flex;justify-content:space-between;align-items:center">
@@ -795,6 +812,9 @@
         <button class="netgo" id="netWanJoin" style="width:auto;flex:none;padding:11px 18px;font-size:13px">加入</button>
       </div>
 
+      <div class="nethr"><span>小游戏</span></div>
+      <button class="netgo" id="netBedwars" style="width:100%;padding:11px 18px;font-size:13px">进入起床战争（BEDWARS）</button>
+
       <div class="netroominfo" id="netRoomInfo">
         <div class="rl">房间码</div>
         <div class="rc" id="netRoomCode">------</div>
@@ -847,7 +867,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261204i"></script>
+<script src="game.js?v=20261204j"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

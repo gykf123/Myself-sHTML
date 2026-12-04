@@ -12,8 +12,8 @@
   }
 
   /* ===================== 1. 方块定义与贴图 ===================== */
-  // 图集 4x5：0~15 是原有方块贴图，16~18 是床（顶/侧/底），空出余量方便以后加方块
-  var TILE = 16, ATLAS_N = 5, ATLAS = TILE * ATLAS_N;
+  // 图集 7x7：0~24 是原有方块/床/门/火把贴图，25~30 是后来补的彩色羊毛（起床战争用）
+  var TILE = 16, ATLAS_N = 7, ATLAS = TILE * ATLAS_N;
 
   // hard = 徒手挖掉这块方块的秒数，直接对齐原版的破坏时间表：
   //   泥土/沙子 0.75、草方块 0.9、树叶 0.35、原木 3、木板/工作台 2、石头系 7.5、矿石 15
@@ -51,7 +51,14 @@
     26: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
     27: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
     // 火把：75 号方块，木杆顶端一团火。发光靠 buildMesh 里烘焙顶点色，不加实时光源。
-    75: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, light: 14 }
+    75: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, light: 14 },
+    // 彩色羊毛：起床战争基地专用，徒手 0.8 秒一块，拆床不用镐子
+    76: { name: '红羊毛', top: 25, side: 25, bottom: 25, color: '#b02e26', hard: 0.8 },
+    77: { name: '蓝羊毛', top: 26, side: 26, bottom: 26, color: '#3c44aa', hard: 0.8 },
+    78: { name: '绿羊毛', top: 27, side: 27, bottom: 27, color: '#5e7c16', hard: 0.8 },
+    79: { name: '黄羊毛', top: 28, side: 28, bottom: 28, color: '#e5c158', hard: 0.8 },
+    80: { name: '橙羊毛', top: 29, side: 29, bottom: 29, color: '#d87f33', hard: 0.8 },
+    81: { name: '白羊毛', top: 30, side: 30, bottom: 30, color: '#eeeeee', hard: 0.8 }
   };
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
@@ -428,9 +435,19 @@
       if (d < 6) return mul('#ff9b30', 0.85 + n * 0.25);
       return mul('#2a1a0a', 0.6 + n * 0.2);
     });
+    // 25~30 彩色羊毛：起床战争基地用，徒手就能拆，和原版的羊毛墙一个手感
+    var 羊毛色 = ['#b02e26', '#3c44aa', '#5e7c16', '#e5c158', '#d87f33', '#eeeeee'];
+    for (var wi = 0; wi < 羊毛色.length; wi++) {
+      (function (tile, color) {
+        tilePixels(tile, function (x, y) {
+          return mul(color, 0.86 + hashf(x, y, 300 + tile) * 0.24);
+        });
+      })(25 + wi, 羊毛色[wi]);
+    }
   }
   paintAtlas();
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].forEach(function (t) { edgeDarken(t, 0.9); });
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+    25, 26, 27, 28, 29, 30].forEach(function (t) { edgeDarken(t, 0.9); });
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.magFilter = THREE.NearestFilter;
@@ -1231,6 +1248,14 @@
     started: false, lookId: null, stickId: null, lastX: 0, lastY: 0
   };
 
+  /* 起床战争（BEDWARS 房间）：规则全在客户端，走中继通用转发，不碰服务端存档 */
+  var BW = {
+    on: false, team: 0, beds: [true, true], bedPos: [[], []],
+    spawn: [[0, 0, 0], [0, 0, 0]], genPos: [[0, 0, 0], [0, 0, 0]],
+    alive: [true, true], eliminated: false, won: false,
+    kills: 0, iron: 0, gold: 0, genAt: 0
+  };
+
   /* ===================== 5.1 背包（前 9 格＝快捷栏，与原版一致） ===================== */
   var INV_SIZE = 36, HOTBAR_SIZE = 9, STACK_MAX = 64;
   var inv = [];
@@ -1657,6 +1682,7 @@
         return;
       }
       if (e.code === 'KeyE') { document.getElementById('btnBag').click(); return; }
+      if (e.code === 'KeyB' && !e.repeat && BW.on) { bwOpenShop(); return; }
       if (e.code === 'KeyQ' && !e.repeat && heldItem) {
         // MC：背包里按 Q 丢掉手上那一叠
         dropLoot(heldItem.id, heldItem.n, P.pos.x, P.pos.y + 0.5, P.pos.z);
@@ -2886,12 +2912,46 @@
     input.mx = 0; input.mz = 0;
     sprinting = false;
     flashDamage(true);
+    if (BW.on) {
+      // 起床战争：床还在就能无限复活；床没了就淘汰，只能观战
+      if (BW.beds[BW.team]) {
+        showTip('你被击杀了，5 秒后在基地重生');
+        setTimeout(bwRespawn, 5000);
+      } else {
+        bwEliminated();
+        showTip('你的床已被拆，你被淘汰了（可以观战或退出）');
+      }
+      sfx(90, 0.5, 'sawtooth', 0.16);
+      vibrate([60, 60, 120]);
+      renderVitals();
+      return;
+    }
     dropHalfInventory();   // 原版物品掉在死亡点；我们折中：一半进掉落物留在原地，一半留身上
     showTip('你死了，一半物品掉在原地，正在重生…');
     sfx(90, 0.5, 'sawtooth', 0.16);
     vibrate([60, 60, 120]);
     renderVitals();
     setTimeout(respawn, 1400);
+  }
+
+  // 起床战争重生：回自己基地，带一套搭路用的基础方块
+  function bwRespawn() {
+    if (!BW.on || BW.eliminated) return;
+    dead = false;
+    hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
+    hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0;
+    P.fly = false;
+    var sp = BW.spawn[BW.team];
+    P.pos.set(sp[0], sp[1], sp[2]); P.vel.set(0, 0, 0);
+    fallStartY = null; jumpStarted = false;
+    for (var i = 0; i < INV_SIZE; i++) inv[i] = null;
+    inv[0] = { id: 7, n: 32 };          // 木板：搭路去对面
+    inv[1] = { id: BW.team ? 77 : 76, n: 16 };  // 自家颜色的羊毛
+    hotbarIndex = 0;
+    renderHotbar();
+    if (bagEl && !bagEl.classList.contains('hide')) renderBag();
+    dropPlayerToGround();
+    showTip('已重生 · 守住床，去拆对面的！');
   }
 
   // 死亡：背包里每隔一格掉一叠，留在死亡点的地上（原版全部掉，我们只掉一半，温和一点）。
@@ -4663,6 +4723,8 @@
     // 官方共享世界：已验证账号的背包走服务器，别倒进自己的存档槽；
     // 游客没账号，回退到本地存档，不然一刷新就没了
     if (NET.permanent && NET.verified && NET.uid) { saveDirty = false; return; }
+    // 起床战争竞技场是临时地图，不写进单人存档
+    if (BW.on) { saveDirty = false; return; }
     try {
       var ed = [];
       edits.forEach(function (m, k) {
@@ -4932,6 +4994,103 @@
     var inp = document.getElementById('seedInput');
     if (inp) inp.value = WORLD.seedText;
     showTip('已进入官方共享世界：种子和方块以服务器存档为准');
+  }
+
+  /* 起床战争：固定竞技场，两队基地 + 床。地图是确定性生成的，所有客户端各自建同一张图，
+     玩家改的方块走原有 blk 同步；服务端不用为每个房间存一份地图。 */
+  function bwBuildBase(cx, cz, block, team) {
+    var toward = cx < 0 ? 1 : -1;   // 门朝场地中间开
+    for (var dx = -2; dx <= 2; dx++) {
+      for (var dz = -2; dz <= 2; dz++) {
+        if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
+        var doorway = (dx === 2 * toward && dz === 0);
+        for (var y = 41; y <= 43; y++) {
+          setBlock(cx + dx, y, cz + dz, (doorway && y < 43) ? 0 : block, true);
+        }
+      }
+    }
+    setBlock(cx, 41, cz, 16, true);       // 床脚
+    setBlock(cx, 41, cz + 1, 19, true);   // 床头
+    BW.bedPos[team] = [[cx, 41, cz], [cx, 41, cz + 1]];
+    BW.spawn[team] = [cx + 0.5, 42.2, cz + 2.5];
+  }
+
+  function bwEnter() {
+    BW.on = true;
+    BW.won = false; BW.eliminated = false; BW.kills = 0;
+    BW.beds = [true, true]; BW.bedPos = [[], []];
+    BW.team = NET.myId % 2;              // 1 红队（房主），2 蓝队（访客）
+    BW.alive = [true, true]; BW.genAt = 0;
+    P.pos.set(0, 60, 0);
+    载入公共世界('BW');
+    // 40 层的木板竞技场平台，先把地形铲平
+    for (var x = -24; x <= 24; x++) {
+      for (var z = -24; z <= 24; z++) {
+        setBlock(x, 40, z, 5, true);
+        for (var y = 41; y < 52; y++) if (getBlock(x, y, z)) setBlock(x, y, z, 0, true);
+      }
+    }
+    bwBuildBase(-16, 0, 76, 0);  // 红队：红羊毛，徒手就能拆
+    bwBuildBase(16, 0, 77, 1);   // 蓝队：蓝羊毛
+    BW.genPos = [[-12, 41, 0], [12, 41, 0]];   // 各自基地旁的资源点
+    // 资源点放个金矿石当标记；基地里放工作台当商店
+    setBlock(BW.genPos[0][0], 41, BW.genPos[0][2], 12, true);
+    setBlock(BW.genPos[1][0], 41, BW.genPos[1][2], 12, true);
+    setBlock(-16, 41, 3, 15, true);
+    setBlock(16, 41, 3, 15, true);
+    var sp = BW.spawn[BW.team];
+    P.pos.set(sp[0], sp[1], sp[2]);
+    dropPlayerToGround();
+    showTip('起床战争：守住自己的床，拆掉敌方的床！');
+  }
+
+  // 资源点：站在自家资源圈里每 10 秒收 1 块铁，用来在商店换装备
+  function bwTick(dt) {
+    if (!BW.on || BW.eliminated || BW.won) return;
+    BW.genAt += dt;
+    if (BW.genAt < 10) return;
+    BW.genAt = 0;
+    var p = BW.genPos[BW.team];
+    var dx = P.pos.x - p[0], dz = P.pos.z - p[2];
+    if (dx * dx + dz * dz > 36) return;
+    BW.iron++;
+    showTip('资源点：铁锭 +1（现有 ' + BW.iron + '）');
+    sfx(520, 0.08, 'sine', 0.05);
+    bwRenderShop();
+  }
+
+  function bwEliminated() {
+    if (BW.eliminated) return;
+    BW.eliminated = true;
+    BW.alive[BW.team] = false;
+    netSend({ t: 'bwOut', team: BW.team });
+  }
+
+  function bwOpenShop() {
+    if (!BW.on || BW.eliminated) return;
+    var el = document.getElementById('bwShop');
+    if (!el) return;
+    el.classList.toggle('hide');
+    bwRenderShop();
+  }
+
+  function bwRenderShop() {
+    var el = document.getElementById('bwIron');
+    if (el) el.textContent = BW.iron;
+  }
+
+  function bwBuy(what) {
+    var cost = { plank: 8, wool: 8, pick: 24, apple: 12 }[what];
+    if (!cost) return;
+    if (BW.iron < cost) { showTip('铁锭不够，去资源点等一会儿'); return; }
+    BW.iron -= cost;
+    if (what === 'plank') addItem(7, 16);
+    else if (what === 'wool') addItem(BW.team ? 77 : 76, 16);
+    else if (what === 'pick') addItem(57, 1);
+    else if (what === 'apple') addItem(19, 4);
+    bwRenderShop(); renderHotbar();
+    if (bagEl && !bagEl.classList.contains('hide')) renderBag();
+    showTip('购买成功');
   }
 
   function exportSave() {
@@ -5252,6 +5411,19 @@
   function netBlockChanged(x, y, z, id) {
     if (!NET.on) return;
     netSend({ t: 'blk', x: x, y: y, z: z, id: id });
+    // 起床战争：谁拆了床，全局广播一次，双方规则状态同步
+    if (BW.on && id === 0) {
+      for (var t = 0; t < 2; t++) {
+        var bp = BW.bedPos[t];
+        if (!bp || !bp.some(function (p) { return p[0] === x && p[1] === y && p[2] === z; })) continue;
+        if (!BW.beds[t]) break;
+        BW.beds[t] = false;
+        netSend({ t: 'bwBed', team: t });
+        showTip((t === BW.team ? '你的' : '敌方') + '床被拆了！' +
+          (t === BW.team ? '你不会再复活' : '对面不能再复活'));
+        break;
+      }
+    }
   }
 
   /* ---------- 怪物同步 ---------- */
@@ -5323,7 +5495,9 @@
         NET.permanent = !!m.perm;
         NET.uid = m.uid || '';
         NET.verified = !!m.verified;
-        if (NET.permanent) {
+        if (NET.room === 'BEDWARS') {
+          bwEnter();   // 起床战争：独立房间，地图本地确定性生成，不碰 SHARE1 存档
+        } else if (NET.permanent) {
           // SHARE1 的档只认服务器：房主本地存档不覆盖公共世界
           载入公共世界(m.seed);
         } else if (!NET.host && m.seed) applyRemoteSeed(m.seed);
@@ -5442,6 +5616,21 @@
           spawnParticles(vp.pos.x, vp.pos.y + 1.0, vp.pos.z, '#ff6b6b', 6);
         }
         break;
+      case 'bwBed':
+        if (!BW.on) break;
+        BW.beds[m.team] = false;
+        showTip((m.team === BW.team ? '你的' : '敌方') + '床被拆了！');
+        break;
+      case 'bwOut':
+        if (!BW.on) break;
+        BW.alive[m.team] = false;
+        // 敌队床已毁且队员全淘汰 → 胜利
+        if (m.team !== BW.team && !BW.beds[m.team] && !BW.won) {
+          BW.won = true;
+          showTip('胜利！敌方床已毁、队伍被淘汰！');
+          sfx(660, 0.5, 'triangle', 0.15);
+        }
+        break;
       case 'bye':
         showTip('连接已断开');
         netLeave(true);
@@ -5553,6 +5742,7 @@
     联机遮罩(false);
     NET.on = false;
     NET.permanent = false;
+    BW.on = false; BW.won = false; BW.eliminated = false;   // 退出起床战争
     NET.uid = ''; NET.verified = false; NET.bagTimer = 0;
     if (NET.connT) { clearInterval(NET.connT); NET.connT = null; }
     if (NET.ws) { try { NET.ws.onclose = null; NET.ws.close(); } catch (e) { } NET.ws = null; }
@@ -5759,6 +5949,7 @@
     }
     updateLoots(dt);
     updateParticles(dt);
+    bwTick(dt);   // 起床战争：资源点收集
     // 昼夜：死亡时时间也继续走，重生后不会停在原地
     tod = (tod + dt / DAY_LEN) % 1;
     applyTime();
@@ -5900,6 +6091,17 @@
   }
 
   // 调试接口（同时方便自动化测试）
+  /* 起床战争商店按钮 */
+  (function () {
+    var el = document.getElementById('bwShop');
+    if (!el) return;
+    var close = document.getElementById('bwShopClose');
+    if (close) close.addEventListener('click', bwOpenShop);
+    Array.prototype.forEach.call(el.querySelectorAll('[data-buy]'), function (btn) {
+      btn.addEventListener('click', function () { bwBuy(btn.getAttribute('data-buy')); });
+    });
+  })();
+
   window.__mc = {
     // 调试/自动化专用：把挖矿速度按倍数缩放（1 = 原版速度）。只影响 doMine 的累计，不改方块表
     mineScale: 1,
@@ -6017,6 +6219,12 @@
     hit: function () { return currentHit(); },
     pvpTarget: function () { var t = attackTarget(); return t && t.peerId ? t.peerId : null; },
     pvpAttack: function () { attack(true); },
+    bw: function () {
+      return { on: BW.on, team: BW.team, beds: BW.beds.slice(), alive: BW.alive.slice(),
+        iron: BW.iron, eliminated: BW.eliminated, won: BW.won,
+        bedPos: BW.bedPos, spawn: BW.spawn, genPos: BW.genPos };
+    },
+    bwSetIron: function (n) { BW.iron = n; bwRenderShop(); },
     sel: function () { return inv[hotbarIndex]; },
     look: function (yaw, pitch) { P.yaw = yaw; P.pitch = pitch; clampPitch(); },
     teleport: function (x, y, z) {
@@ -6555,6 +6763,17 @@
     netEnterWorld();
     netJoinPublic(netNameValue(), 址, 码);
     showTip('正在连接…');
+  });
+
+  // 起床战争：固定房间码 BEDWARS，进独立竞技场，不碰 SHARE1 的永久存档
+  var bwBtn = document.getElementById('netBedwars');
+  if (bwBtn) bwBtn.addEventListener('click', function () {
+    if (!netGatePass()) return;
+    var 址 = netRelayValue();
+    if (!址) { showTip('请先填中继地址'); return; }
+    netEnterWorld();
+    netJoinPublic(netNameValue(), 址, 'BEDWARS');
+    showTip('正在进入起床战争…');
   });
 
   if (netCodeEl) {
