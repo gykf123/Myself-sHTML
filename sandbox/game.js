@@ -2124,31 +2124,43 @@
   var eyeGeo = new THREE.BoxGeometry(0.18, 0.18, 0.06);
   var eyeMat = new THREE.MeshBasicMaterial({ color: 0x101a10 });
 
+  // 生物种类表：slime/cave 的数值和老版本逐项一致，新增怪不改已有手感。
+  // by/ey/my/ez 是身体/眼睛/嘴的摆放，沿用老代码两位小数的坐标。
+  // 掉落物复用现有物品号：20 生肉、16 木棍（当骨头/线）、24 煤炭（当火药）。
+  var MOB_TYPES = {
+    slime:    { color: 0x5fbf3e, sx: 0.82, sy: 0.72, sz: 0.82, by: 0.36, ey: 0.46, my: 0.27, ez: 0.42, hp: 3, half: 0.42, h: 0.78, dmg: 2, speed: 1.35, drop: 20, part: '#76cf4f' },
+    cave:     { color: 0x8a76b5, sx: 0.92, sy: 0.82, sz: 0.92, by: 0.41, ey: 0.51, my: 0.30, ez: 0.42, hp: 4, half: 0.46, h: 0.86, dmg: 3, speed: 2.3,  drop: 20, part: '#a98be0' },
+    zombie:   { color: 0x4f8f5b, sx: 0.82, sy: 0.98, sz: 0.82, by: 0.49, ey: 0.66, my: 0.40, ez: 0.42, hp: 6, half: 0.42, h: 1.0,  dmg: 3, speed: 1.35, drop: 20, part: '#6fbf7c' },
+    skeleton: { color: 0xe0e0d8, sx: 0.74, sy: 1.00, sz: 0.74, by: 0.50, ey: 0.68, my: 0.42, ez: 0.38, hp: 5, half: 0.38, h: 1.0,  dmg: 2, speed: 1.7,  drop: 16, part: '#f2f2e8' },
+    spider:   { color: 0x4a3628, sx: 1.10, sy: 0.62, sz: 1.10, by: 0.31, ey: 0.40, my: 0.26, ez: 0.56, hp: 5, half: 0.55, h: 0.7,  dmg: 3, speed: 2.1,  drop: 16, part: '#6d5340' },
+    creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 5, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f' }
+  };
+
   function createMob(x, y, z, kind) {
-    kind = kind === 'cave' ? 'cave' : 'slime';
-    var cave = kind === 'cave';
+    if (!MOB_TYPES[kind]) kind = 'slime';   // 联机收到未知 kind 时安全回退
+    var T = MOB_TYPES[kind];
     var g = new THREE.Group();
-    var body = new THREE.Mesh(mobGeo, new THREE.MeshLambertMaterial({ color: cave ? 0x8a76b5 : 0x5fbf3e }));
-    body.scale.set(cave ? 0.92 : 0.82, cave ? 0.82 : 0.72, cave ? 0.92 : 0.82);
-    body.position.y = cave ? 0.41 : 0.36;
+    var body = new THREE.Mesh(mobGeo, new THREE.MeshLambertMaterial({ color: T.color }));
+    body.scale.set(T.sx, T.sy, T.sz);
+    body.position.y = T.by;
     g.add(body);
     var eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.19, cave ? 0.51 : 0.46, 0.42);
+    eyeL.position.set(-0.19, T.ey, T.ez);
     g.add(eyeL);
     var eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.19, cave ? 0.51 : 0.46, 0.42);
+    eyeR.position.set(0.19, T.ey, T.ez);
     g.add(eyeR);
     var mouth = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), eyeMat);
-    mouth.position.set(0, cave ? 0.30 : 0.27, 0.42);
+    mouth.position.set(0, T.my, T.ez);
     g.add(mouth);
     g.position.set(x, y, z);
     scene.add(g);
     return {
       obj: g, pos: new THREE.Vector3(x, y, z), vy: 0,
-      hp: cave ? 4 : 3, t: 0, dx: 0, dz: 0,
-      half: cave ? 0.46 : 0.42, h: cave ? 0.86 : 0.78,
-      kind: kind, dmg: cave ? 3 : 2, speed: cave ? 2.3 : 1.35,
-      drop: cave ? 20 : 20,
+      hp: T.hp, t: 0, dx: 0, dz: 0,
+      half: T.half, h: T.h,
+      kind: kind, dmg: T.dmg, speed: T.speed,
+      drop: T.drop,
       hurt: 0, onGround: false, stuck: 0, jumpCd: 0, boostT: 0
     };
   }
@@ -2196,7 +2208,12 @@
       if (getBlock(x, gy + 1, z) || getBlock(x, gy + 2, z)) continue;
       // 亮度限制：太亮的地方不刷怪（白天露天 15、火把附近会被后续光照抬高）
       if (spawnLight(x, gy + 1, z) > 7) continue;
-      mobs.push(createMob(x + 0.5, gy + 1.02, z + 0.5, 地下 ? 'cave' : 'slime'));
+      // 种类：地下以洞穴怪为主、偶尔蜘蛛；地表夜晚是僵尸/骷髅/蜘蛛/苦力怕/史莱姆
+      var 地表池 = ['zombie', 'skeleton', 'spider', 'creeper', 'slime'];
+      var 种类 = 地下
+        ? (Math.random() < 0.22 ? 'spider' : 'cave')
+        : 地表池[Math.floor(Math.random() * 地表池.length)];
+      mobs.push(createMob(x + 0.5, gy + 1.02, z + 0.5, 种类));
       return;
     }
   }
@@ -2382,7 +2399,8 @@
     sfx(150, 0.09, 'square', 0.12);
     vibrate(25);
     if (best.hp <= 0) {
-      spawnParticles(best.pos.x, best.pos.y + 0.4, best.pos.z, best.kind === 'cave' ? '#a98be0' : '#76cf4f', 16);
+      spawnParticles(best.pos.x, best.pos.y + 0.4, best.pos.z,
+        (MOB_TYPES[best.kind] && MOB_TYPES[best.kind].part) || '#76cf4f', 16);
       addItem(best.drop || 20, 1);
       if (Math.random() < 0.65) { addItem(55, 1); showTip('掉落：皮革'); }
       if (Math.random() < 0.4) { addItem(56, 1); showTip('掉落：锁链'); }
