@@ -1498,7 +1498,12 @@
       if (Math.hypot(input.mx, input.mz) < 0.14) { input.mx = 0; input.mz = 0; }
     }
 
-    // 视角拖动
+    // 视角拖动：画面和挖掘键共用同一套灵敏度（MC 手机版按住破坏键能拖着看四周）
+    function applyLook(dx, dy) {
+      P.yaw -= dx * 0.0038;
+      P.pitch -= dy * 0.0038;
+      clampPitch();
+    }
     canvas.addEventListener('touchstart', function (e) {
       e.preventDefault();
       if (!input.started) return;
@@ -1515,9 +1520,7 @@
         if (t.identifier !== input.lookId) continue;
         var dx = t.clientX - input.lastX, dy = t.clientY - input.lastY;
         input.lastX = t.clientX; input.lastY = t.clientY;
-        P.yaw -= dx * 0.0038;
-        P.pitch -= dy * 0.0038;
-        clampPitch();
+        applyLook(dx, dy);
       }
     }, { passive: false });
     function endLook(e) {
@@ -1560,21 +1563,51 @@
     });
     window.addEventListener('mouseup', function () { if (input.lookId === 'm') input.lookId = null; });
 
-    function holdBtn(id, onDown, onUp) {
+    function holdBtn(id, onDown, onUp, dragLook) {
       var el = document.getElementById(id);
+      var lookTouch = null, lookMouse = false, lastPX = 0, lastPY = 0;
       el.addEventListener('touchstart', function (e) {
         e.preventDefault(); e.stopPropagation();
+        // 挖掘键：记住这根手指，按住期间拖动它就能转视角，挖掘不中断
+        if (dragLook) {
+          var t = e.changedTouches[0];
+          lookTouch = t.identifier; lastPX = t.clientX; lastPY = t.clientY;
+        }
         el.classList.add('on'); onDown && onDown();
       }, { passive: false });
+      if (dragLook) {
+        el.addEventListener('touchmove', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          for (var i = 0; i < e.changedTouches.length; i++) {
+            var t = e.changedTouches[i];
+            if (t.identifier !== lookTouch) continue;
+            applyLook(t.clientX - lastPX, t.clientY - lastPY);
+            lastPX = t.clientX; lastPY = t.clientY;
+          }
+        }, { passive: false });
+      }
       function up(e) {
         if (e) e.preventDefault();
+        lookTouch = null; lookMouse = false;
         el.classList.remove('on'); onUp && onUp();
       }
       el.addEventListener('touchend', up);
       el.addEventListener('touchcancel', up);
       // 桌面/鼠标兜底
-      el.addEventListener('mousedown', function (e) { e.preventDefault(); el.classList.add('on'); onDown && onDown(); });
+      el.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        if (dragLook) { lookMouse = true; lastPX = e.clientX; lastPY = e.clientY; }
+        el.classList.add('on'); onDown && onDown();
+      });
       el.addEventListener('mouseup', up);
+      if (dragLook) {
+        window.addEventListener('mousemove', function (e) {
+          // 鼠标已锁定时走 pointer lock 那套，这里不重复转
+          if (!lookMouse || document.pointerLockElement === canvas) return;
+          applyLook(e.movementX, e.movementY);
+          lastPX = e.clientX; lastPY = e.clientY;
+        });
+      }
       window.addEventListener('blur', function () { if (el.classList.contains('on')) up(); });
     }
 
@@ -1599,9 +1632,9 @@
     holdBtn('btnRun', function () { input.run = true; }, function () { input.run = false; });
     // 放置键＝原版右键：按住连续放（0.2 秒一个），手持食物则按住进食
     holdBtn('btnPlace', function () { input.use = true; }, function () { input.use = false; });
-    // 攻击键：按下即挥击，按住不放则持续挖掘方块（和手机版一致）
+    // 攻击键：按下即挥击，按住不放则持续挖掘方块；这根手指还能拖动转视角（MC 手机版）
     holdBtn('btnHit', function () { attack(true); input.mine = true; },
-                      function () { input.mine = false; });
+                      function () { input.mine = false; }, true);
 
     bindDesktop();
   }
