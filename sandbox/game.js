@@ -42,13 +42,15 @@
     19: { name: '床头', top: 19, side: 17, bottom: 18, color: '#c9b48e', hard: 0.7, drop: 27, bed: true, bedHead: true },
     // 门：两格高。20~23 关、24~27 开；偶数=下半、奇数=上半；20/21/24/25 沿 X，其余沿 Z。
     // 朝向和开关都编进方块号，跟着 setBlock 一起联机同步、进存档，不用另外存一张状态表。
-    20: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true },
+    // 偶数=下半格用实心木板 tile 31，奇数=上半格用带方格窗的 tile 22；
+    // 两格合起来才是一整扇原版木门，不是上下两块活板门。
+    20: { name: '木门', top: 31, side: 31, bottom: 31, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true },
     21: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true },
-    22: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true },
+    22: { name: '木门', top: 31, side: 31, bottom: 31, color: '#a9763f', hard: 1.5, drop: 29, door: true },
     23: { name: '木门', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true },
-    24: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
+    24: { name: '木门(开)', top: 31, side: 31, bottom: 31, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
     25: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
-    26: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
+    26: { name: '木门(开)', top: 31, side: 31, bottom: 31, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
     27: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
     // 火把：75 号方块，木杆顶端一团火。发光靠 buildMesh 里烘焙顶点色，不加实时光源。
     75: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, light: 14 },
@@ -525,7 +527,7 @@
     };
     img.src = url;
   }
-  loadMCAtlas('mc-blocks.png?v=20261205b', 'blocks');
+  loadMCAtlas('mc-blocks.png?v=20261205c', 'blocks');
   loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
@@ -799,7 +801,7 @@
     return AO_SHADE[3 - (sA + sB + solid(s1, s2))];
   }
 
-  // 床：两格拼成一张扁床，床头那格竖起靠背，不再画成 1×1×1 的大方块。
+  // 床：原版就是两格拼成的一张扁床，床头只靠 bed_head_top 贴图区分，没有竖起的靠背。
   // 直接复用 FACES 的顶点和绕序来拼小盒子，保证每个面朝外，UV/亮度也和方块一致。
   function 床几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
     var def = BLOCKS[id];
@@ -822,29 +824,8 @@
       }
     }
 
-    // 找同床另一半，推断靠背朝哪边：床脚看向床头，床头背对床脚
-    function 邻居(nx, nz) {
-      if (nx >= 0 && nx < CH && nz >= 0 && nz < CH) return data[nx + nz * CH + y * CH * CH];
-      return getBlock(ox + nx, y, oz + nz);
-    }
-    var dirs = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
-    var hd = { x: 0, z: 1 };
-    for (var i = 0; i < 4; i++) {
-      var d = dirs[i], nb = 邻居(x + d.x, z + d.z);
-      if (id === 16 && nb === 19) { hd = d; break; }
-      if (id === 19 && nb === 16) { hd = { x: -d.x, z: -d.z }; break; }
-    }
-
-    var BH = 0.3;                       // 床板厚度：贴地的一层
+    var BH = 0.3;                       // 床板厚度：贴地的一层，床头和床脚都是这个高度
     盒(x, y, z, 1, BH, 1, def.top, def.side, def.bottom, 1.0);
-
-    if (id === 19) {                    // 床头：靠背竖在外侧边
-      var H = 0.9, TH = 0.25;
-      if (hd.z > 0)      盒(x, y, z + 1 - TH, 1, H, TH, def.top, def.side, def.side, 0.95);
-      else if (hd.z < 0) 盒(x, y, z, 1, H, TH, def.top, def.side, def.side, 0.95);
-      else if (hd.x > 0) 盒(x + 1 - TH, y, z, TH, H, 1, def.top, def.side, def.side, 0.95);
-      else               盒(x, y, z, TH, H, 1, def.top, def.side, def.side, 0.95);
-    }
   }
 
   // 门：两格高的薄门板。开门时转 90° 贴到一侧，露出能穿过的门洞。
@@ -852,9 +833,11 @@
     var def = BLOCKS[id];
     var du = 1 / ATLAS_N;
     var 沿X = !!def.doorX;
-    function 小盒(cx, cy, cz, sx, sy, sz, bright) {
+    function 小盒(cx, cy, cz, sx, sy, sz, bright, skipBottom, skipTop) {
       for (var f = 0; f < 6; f++) {
         var F = FACES[f];
+        // 两格门拼成一整扇：接触面不画，否则上下各画一层暗面，中间会出一条横缝
+        if ((skipBottom && F.d[1] < 0) || (skipTop && F.d[1] > 0)) continue;
         var tile = def.side;
         var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
         var u1 = u0 + du, v1 = v0 + du;
@@ -868,14 +851,16 @@
       }
     }
     var TH = 0.18;
+    var lower = (id % 2 === 0);          // 偶数号是下半格，奇数号是上半格
+    var sb = !lower, st = lower;         // 下半格不画顶面，上半格不画底面
     if (def.open) {
       // 开门：门板转到侧面贴着格子一边
-      if (沿X) 小盒(x, y, z, TH, 1, 1, 0.92);
-      else     小盒(x, y, z, 1, 1, TH, 0.92);
+      if (沿X) 小盒(x, y, z, TH, 1, 1, 0.92, sb, st);
+      else     小盒(x, y, z, 1, 1, TH, 0.92, sb, st);
     } else {
       // 关门：门板横在门框里，铺满这一格
-      if (沿X) 小盒(x, y, z + (1 - TH) / 2, 1, 1, TH, 1.0);
-      else     小盒(x + (1 - TH) / 2, y, z, TH, 1, 1, 1.0);
+      if (沿X) 小盒(x, y, z + (1 - TH) / 2, 1, 1, TH, 1.0, sb, st);
+      else     小盒(x + (1 - TH) / 2, y, z, TH, 1, 1, 1.0, sb, st);
     }
   }
 
@@ -6289,7 +6274,7 @@
       for (var i = 0; i < HOTBAR_SIZE; i++) if (inv[i] && inv[i].id === id) { selectHotbar(i); return true; }
       return false;
     },
-    // 调试用：床模型的顶点规格。床脚应是扁平的（maxY≈0.3），床头带靠背（maxY≈0.9）
+    // 调试用：床模型的顶点规格。原版床是平的两格，床脚和床头都应是 maxY≈0.3
     bedModel: function (isHead) {
       var P = [], U = [], C = [];
       床几何(0, 0, 0, isHead ? 19 : 16, 0, 0, {}, 1, P, U, C);
