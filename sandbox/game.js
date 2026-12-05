@@ -742,7 +742,10 @@
   scene.add(dirLight);
 
   var blockMat = new THREE.MeshBasicMaterial({
-    map: atlasTex, vertexColors: true, fog: true
+    map: atlasTex, vertexColors: true, fog: true,
+    // 原版木门上半格的四个窗格是真透明像素；不丢弃 alpha=0 的片元就会渲成黑块。
+    // 其余方块贴图都是不透明的（树叶/火把已填底），所以整张图集共用 alphaTest 安全。
+    alphaTest: 0.5
   });
 
   var FACES = [
@@ -802,23 +805,45 @@
   }
 
   // 床：原版就是两格拼成的一张扁床，床头只靠 bed_head_top 贴图区分，没有竖起的靠背。
-  // 直接复用 FACES 的顶点和绕序来拼小盒子，保证每个面朝外，UV/亮度也和方块一致。
+  // bed_head_top 原图的枕头在 +u 侧，必须按床头相对床脚的朝向旋转顶面 UV，
+  // 否则不管床怎么摆，枕头都固定朝 +x，看起来就是"贴图方向不对"。
   function 床几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
     var def = BLOCKS[id];
     var du = 1 / ATLAS_N;
+
+    // pill = 顶贴图上枕头应指向的世界方向（单位轴向量），perp 是它的垂直轴
+    var pill = { x: 1, z: 0 }, perp = { x: 0, z: 1 };
+    var other = 同床另一半(ox + x, y, oz + z);
+    if (other) {
+      // 床头格：另一半是床脚，枕头背对它；床脚格：另一半是床头，枕头朝向它。
+      pill = id === 19 ? { x: -other.x, z: -other.z } : { x: other.x, z: other.z };
+      perp = { x: -pill.z, z: pill.x };
+    }
 
     // 拼一个贴地小盒子：cx/cy/cz 是最小角，sx/sy/sz 是三轴尺寸
     function 盒(cx, cy, cz, sx, sy, sz, topTile, sideTile, botTile, bright) {
       for (var f = 0; f < 6; f++) {
         var F = FACES[f];
-        var tile = F.d[1] > 0 ? topTile : (F.d[1] < 0 ? botTile : sideTile);
+        var isTop = F.d[1] > 0;
+        var tile = isTop ? topTile : (F.d[1] < 0 ? botTile : sideTile);
         var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
         var u1 = u0 + du, v1 = v0 + du;
         var sh = F.s * bright * tint;
         for (var t = 0; t < 6; t++) {
           var k = TRI[t], vv = F.v[k];
           P.push(cx + vv[0] * sx, cy + vv[1] * sy, cz + vv[2] * sz);
-          U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
+          if (isTop) {
+            // 沿枕头方向的投影落到 u1 端，垂直方向落到 v1 端。
+            // 单位轴投影只可能是 0/1（正轴）或 -1/0（负轴）；负轴要整体 +1，
+            // 只给负值 +1 会让 0 和 -1 撞到一起，UV 退化成一条线（整张床变灰白）。
+            var s = vv[0] * pill.x + vv[2] * pill.z;
+            var q = vv[0] * perp.x + vv[2] * perp.z;
+            if (pill.x < 0 || pill.z < 0) s += 1;
+            if (perp.x < 0 || perp.z < 0) q += 1;
+            U.push(s ? u1 : u0, q ? v1 : v0);
+          } else {
+            U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
+          }
           C.push(sh, sh, sh);
         }
       }
@@ -833,12 +858,18 @@
     var def = BLOCKS[id];
     var du = 1 / ATLAS_N;
     var 沿X = !!def.doorX;
-    function 小盒(cx, cy, cz, sx, sy, sz, bright, skipBottom, skipTop) {
+    var lower = (id % 2 === 0);          // 偶数号是下半格，奇数号是上半格
+    // 薄门的"正反面"是薄轴两侧；开门时薄轴转 90°，判断要跟着反过来
+    var thinIsX = def.open ? 沿X : !沿X;
+    function 小盒(cx, cy, cz, sx, sy, sz, bright, skipBottom, skipTop, frontTile, edgeTile) {
       for (var f = 0; f < 6; f++) {
         var F = FACES[f];
         // 两格门拼成一整扇：接触面不画，否则上下各画一层暗面，中间会出一条横缝
         if ((skipBottom && F.d[1] < 0) || (skipTop && F.d[1] > 0)) continue;
-        var tile = def.side;
+        var isFront = thinIsX ? (F.d[0] !== 0) : (F.d[2] !== 0);
+        // 上半格正反面用带方格窗的真贴图（alphaTest 让窗格透出后面的方块），
+        // 四条窄侧面用实心木板，免得窗格从门板侧边漏出去。
+        var tile = isFront ? frontTile : edgeTile;
         var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
         var u1 = u0 + du, v1 = v0 + du;
         var sh = F.s * bright * tint;
@@ -851,16 +882,16 @@
       }
     }
     var TH = 0.18;
-    var lower = (id % 2 === 0);          // 偶数号是下半格，奇数号是上半格
     var sb = !lower, st = lower;         // 下半格不画顶面，上半格不画底面
+    var frontTile = def.side, edgeTile = lower ? def.side : 31;
     if (def.open) {
       // 开门：门板转到侧面贴着格子一边
-      if (沿X) 小盒(x, y, z, TH, 1, 1, 0.92, sb, st);
-      else     小盒(x, y, z, 1, 1, TH, 0.92, sb, st);
+      if (沿X) 小盒(x, y, z, TH, 1, 1, 0.92, sb, st, frontTile, edgeTile);
+      else     小盒(x, y, z, 1, 1, TH, 0.92, sb, st, frontTile, edgeTile);
     } else {
       // 关门：门板横在门框里，铺满这一格
-      if (沿X) 小盒(x, y, z + (1 - TH) / 2, 1, 1, TH, 1.0, sb, st);
-      else     小盒(x + (1 - TH) / 2, y, z, TH, 1, 1, 1.0, sb, st);
+      if (沿X) 小盒(x, y, z + (1 - TH) / 2, 1, 1, TH, 1.0, sb, st, frontTile, edgeTile);
+      else     小盒(x + (1 - TH) / 2, y, z, TH, 1, 1, 1.0, sb, st, frontTile, edgeTile);
     }
   }
 
