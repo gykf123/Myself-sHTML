@@ -28,8 +28,42 @@
   var 状态 = null;      // {logged, unlocked, balance, cost}
   var 检查中 = true;
   var 提示 = '正在检查联机权限…';
+  var 管理员 = false;   // 服务端 users.role/status 说了算，前端只缓存本次页面结果
 
   function token() { try { return localStorage.getItem(AUTH_KEY) || ''; } catch (e) { return ''; } }
+  function 身份UID() {
+    try {
+      var seg = token().split('.')[1];
+      if (!seg) return '';
+      seg = seg.replace(/-/g, '+').replace(/_/g, '/');
+      while (seg.length % 4) seg += '=';
+      var p = JSON.parse(decodeURIComponent(escape(atob(seg))));
+      return String(p.sub || '');
+    } catch (e) { return ''; }
+  }
+  function 设管理员(v) {
+    var next = !!v;
+    if (next === 管理员) return next;
+    管理员 = next;
+    try { window.dispatchEvent(new CustomEvent('fs:sandbox-admin', { detail: { admin: 管理员 } })); } catch (e) { }
+    return 管理员;
+  }
+  // 同一个 JWT 只查自己那行 users，PostgREST 验签 + RLS 双重兜底；改 payload 冒充管理员会被服务端拒绝。
+  function 查管理员() {
+    var t = token(), uid = 身份UID();
+    if (!t || !uid) return Promise.resolve(设管理员(false));
+    return fetch(SUPABASE_URL + '/rest/v1/users?select=role,status&id=eq.' + encodeURIComponent(uid), {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'Authorization': 'Bearer ' + t }
+    }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
+      var d = (rows && rows[0]) || {};
+      var role = String(d.role || '').trim().toLowerCase();
+      var status = String(d.status || '').trim().toLowerCase();
+      var 是管理员 = role === 'admin' || role === 'administrator' || role === 'superadmin' ||
+        status === 'admin' || status === '管理员';
+      return 设管理员(是管理员);
+    }).catch(function () { return 设管理员(false); });
+  }
 
   function 设按钮(文本, 禁用) {
     btn.textContent = 文本;
@@ -102,11 +136,12 @@
   function 查状态() {
     检查中 = true;
     渲染();
+    var 管理员检查 = 查管理员();
     if (!token()) {
       检查中 = false;
       状态 = null;
       渲染();
-      return Promise.resolve(null);
+      return 管理员检查.then(function () { return null; });
     }
     return rpc('fs_sandbox_status', {}).then(function (res) {
       检查中 = false;
@@ -123,7 +158,7 @@
       }
       渲染();
       return 状态;
-    });
+    }).then(function (s) { return 管理员检查.then(function () { return s; }); });
   }
 
   function 解锁() {
@@ -161,6 +196,7 @@
     ok: function () { return !检查中 && !!状态 && 状态.logged && 状态.unlocked === true; },
     tip: function () { return 提示 || '联机需要先登录并用 1 积分解锁'; },
     refresh: 查状态,
+    admin: function () { return 管理员; },
     openPanel: function () {
       var net = document.getElementById('net');
       if (net) net.classList.remove('hide');

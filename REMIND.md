@@ -817,3 +817,11 @@
 - **调试踩坑**：测试里让玩家站到「还没铺出来的空格」上导致脚下悬空、桥接落点被挡自己，误判连铺失败两次——搭路测试必须严格按「站在已铺成的格上铺下一格」推进。另 `place()` 调试接口补了 return 值方便断言。
 - **版本/验收**：game.js 缓存 `20261205n→o`；`node --check` 通过。share_world.json 等运行时数据未提交，仅提交 game.js + index.html。
 - **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。
+
+## 2026-12-05 小小沙盒：飞行模式仅管理员 + 去除双击跳跃开启
+
+- **用户反馈「飞行模式现在谁都能看，还容易误开」**：原来菜单里 `mFly` 对所有访客可见，`toggleFly()` 无任何权限校验，桌面 F 键、菜单按钮、双击跳跃（300ms 两次 Space）都能切飞行。修复分三层：① 菜单按钮默认 `display:none`，只有管理员身份确认后才显示；② `toggleFly()` 统一加 `可飞行()` 守卫，F 键 / 菜单按钮 / 调试接口 `__mc.fly(on)` 全部走同一处；③ 彻底删除 `flyDoubleT` / `jumpKeyWasDown` 双击窗口，跳跃键只负责起跳，飞行时只负责上升，不再能双击切飞行。
+- **管理员判定来源（关键）**：不靠前端可伪造的 JWT `app_role`，优先用 `sandbox-gate.js` 经 PostgREST 按本人 JWT 查 `users.role/status`（PostgREST 验签 + RLS，只查自己那行；users 表 role/status 正是中继管理员判定的同一数据源），暴露 `window.__sandboxGate.admin()` 并派发 `fs:sandbox-admin` 事件；`game.js` 其次兼容部署时注入的 `window.MC_ADMIN_UIDS/EMAILS` 白名单。服务端查不到/查失败一律普通用户，飞行不显示。
+- **权限变更即时生效**：管理员身份从 true 变 false（如换账号/登出）时，若正在飞行会自动关掉飞行并清速度/坠落记录；避免权限撤销后残留飞行状态。
+- **版本/验收**：game.js 缓存 `20261205o→p`，sandbox-gate.js `20261128→20261205`（首改），帮助文案改「飞行（管理员）」。`node --check` 两个 JS 通过；Playwright + xvfb + SwiftShader 端到端 **16/16**：普通用户按钮隐藏、F 键 / 菜单按钮 / 双击 Space 都不能开飞；管理员按钮显示、F 键与菜单按钮可切、双击 Space 不开飞；两种角色都验证了角色查询带本人令牌、零 JS 异常。联机运行时数据 share_world/share_bags 未提交。
+- **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。

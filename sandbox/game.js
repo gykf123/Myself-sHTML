@@ -1425,8 +1425,6 @@
   // 所以按 (v+g·dt/2)²/(2g) ≈ 1.25 反解，取 8.62 在 P 栈负载 15~40fps 下实测都是 1.25~1.28 格。
   var JUMP = 8.62;
   var sprinting = false, sprintHold = 0, walkBob = 0;
-  var flyDoubleT = 0;        // 双击空格切飞行的窗口
-  var jumpKeyWasDown = false;
   var jumpLatched = false;   // 这次按键已经用过跳跃，落地前不再触发（原版也不支持按住连跳）
   var fallStartY = null;     // 起跳/踩空时的 Y，用来算下落高度
   var jumpStarted = false;   // 这次离地是主动起跳（要扣掉跳跃弧高），还是走空了
@@ -1907,7 +1905,7 @@
     tapBtn('btnView', function () { toggleThirdPerson(); });
 
     holdBtn('btnJump', function () {
-      // 飞了之后跳跃键就是「上升」，不再重复触发双击判定
+      // 飞行时跳跃键就是「上升」，单击只跳不切飞行
       input.jump = true;
     }, function () { input.jump = false; });
     holdBtn('btnSneak', function () { input.sneak = true; }, function () { input.sneak = false; });
@@ -3472,17 +3470,8 @@
     var len = stickLen;
     if (len > 1) { mx /= len; mz /= len; }
 
-    // 飞行：双击跳跃键切换（原版手机版也是双击空格）。这里是「上升沿」触发，
-    // 按住不放只算一次，和原版一致
-    var jumpDown = !!input.jump;
-    if (!jumpDown) jumpLatched = false;
-    if (jumpDown && !jumpKeyWasDown) {
-      if (flyDoubleT > 0) { toggleFly(); flyDoubleT = 0; }
-      else flyDoubleT = 0.3;      // 300ms 内再按一次才算双击
-    }
-    jumpKeyWasDown = jumpDown;
-    if (flyDoubleT > 0) flyDoubleT -= dt;
-    sneaking = input.sneak && !P.fly;
+    // 跳跃键只负责起跳；飞行时它负责上升，不再用双击切换飞行（飞行入口仅管理员提供）
+    if (!input.jump) jumpLatched = false;
 
     // 疾跑：按疾跑键，或把摇杆推到最前端保持 0.28 秒
     if (!P.fly && !sneaking && food > 6 && (input.run || (input.mz > 0.88 && stickLen > 0.88))) {
@@ -4478,22 +4467,47 @@
     saveGame();
     location.href = '/';
   });
-  // 切飞行：菜单按钮和「双击跳跃 / 双击空格」共用这一处。
-  // 原版双击空格进入飞行时会给 1 秒左右的「下落免疫」；这里直接清掉坠落记录，
-  // 免得刚起飞就被判一次摔落伤害
+  // 切飞行：仅管理员可用。管理员身份优先取联机门禁服务端核验的 users.role/status，
+  // 其次兼容部署时注入的 window.MC_ADMIN_UIDS / MC_ADMIN_EMAILS 白名单。
+  function 可飞行() {
+    try {
+      var gate = window.__sandboxGate;
+      if (gate && typeof gate.admin === 'function' && gate.admin()) return true;
+    } catch (e) { }
+    return !!isAdmin();
+  }
   function toggleFly() {
+    if (!可飞行()) { showTip('飞行模式仅管理员可用'); return false; }
     P.fly = !P.fly;
     P.vel.set(0, 0, 0);
     fallStartY = null;
     jumpStarted = false;
     mFlyBtn.textContent = '切换 飞行模式：' + (P.fly ? '开' : '关');
     if (P.fly) showTip('飞行模式开启：跳上升 / 潜行下降');
+    return true;
   }
   var mFlyBtn = document.getElementById('mFly');
-  mFlyBtn.addEventListener('click', function () {
-    toggleFly();
-    if (!P.fly) showTip('飞行模式关闭');
-  });
+  function 刷新飞行入口() {
+    if (!mFlyBtn) return;
+    var ok = 可飞行();
+    mFlyBtn.style.display = ok ? '' : 'none';
+    mFlyBtn.textContent = '切换 飞行模式：' + (P.fly ? '开' : '关');
+    if (!ok && P.fly) {
+      P.fly = false;
+      P.vel.set(0, 0, 0);
+      fallStartY = null;
+      jumpStarted = false;
+    }
+  }
+  window.addEventListener('fs:sandbox-admin', 刷新飞行入口);
+  window.addEventListener('fs:login', 刷新飞行入口);
+  if (mFlyBtn) {
+    mFlyBtn.style.display = 'none';
+    mFlyBtn.addEventListener('click', function () {
+      if (!toggleFly()) return;
+      if (!P.fly) showTip('飞行模式关闭');
+    });
+  }
   /* 游戏内联机入口：菜单里和联机状态条都能打开联机面板 */
   var mNetOpenBtn = document.getElementById('mNetOpen');
   if (mNetOpenBtn) mNetOpenBtn.addEventListener('click', function () {
