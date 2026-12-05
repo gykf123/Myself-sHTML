@@ -2079,6 +2079,13 @@
     }
   }
 
+  // 起床战争：自家床只有敌人能拆。BW.bedPos[team] 存了床脚+床头两格坐标。
+  function 是自家床(x, y, z) {
+    if (!BW.on) return false;
+    var bp = BW.bedPos[BW.team];
+    return !!bp && bp.some(function (p) { return p[0] === x && p[1] === y && p[2] === z; });
+  }
+
   function doMine(dt) {
     if (挖掘提示冷却 > 0) 挖掘提示冷却 -= dt;
     if (attackCd > 0) attackCd -= dt;
@@ -2093,6 +2100,12 @@
     }
     var hit = currentHit();
     if (!hit) { if (mineTimer || mineKey) mineReset(); return; }
+    // 起床战争：自家的床拆不得，只有敌人能拆（原版规则，防止手滑把自己复活点拆了）
+    if (BW.on && (hit.id === 16 || hit.id === 19) && 是自家床(hit.x, hit.y, hit.z)) {
+      mineReset();
+      if (挖掘提示冷却 <= 0) { showTip('这是你自己的床，只有敌人能拆'); 挖掘提示冷却 = 2; }
+      return;
+    }
     var key = hit.x + ',' + hit.y + ',' + hit.z;
     // 换目标：进度直接归零，不能把上一块的进度带过来
     if (key !== mineKey) { mineTimer = 0; mineTickT = 0; mineKey = key; }
@@ -6668,6 +6681,9 @@
     place: function () { placeBlock(); },
     // 调试用：把准星指向某格方块的正中心再挖/放，绕开视角瞄准的误差
     aimAt: function (x, y, z) {
+      // 调试射线：第一人称下 currentHit 从 camera.position 发出，先把相机同步到玩家眼睛，
+      // 否则 debug 进场后相机还在旧位置，射线永远打不中（自动化误判「挖不动」）。
+      camera.position.set(P.pos.x, P.pos.y + EYE, P.pos.z);
       var dx = (x + 0.5) - P.pos.x, dy = (y + 0.5) - (P.pos.y + EYE), dz = (z + 0.5) - P.pos.z;
       P.yaw = Math.atan2(-dx, -dz);
       P.pitch = Math.atan2(dy, Math.hypot(dx, dz));
@@ -6749,7 +6765,14 @@
         pos: [Math.round(P.pos.x * 10) / 10, Math.round(P.pos.y * 10) / 10, Math.round(P.pos.z * 10) / 10]
       };
     },
-    bwEnterDebug: function (team) { BW.team = team ? 1 : 0; bwEnter(); return window.__mc.bwState(); },
+    bwEnterDebug: function (team) {
+      bwEnter();
+      BW.team = team ? 1 : 0;   // bwEnter 内部按 NET.myId 分队，调试入口在其后覆盖
+      var badge = document.getElementById('seedBadge');
+      if (badge) badge.textContent = 'BW · 起床战争 · ' + (BW.team ? '蓝队' : '红队');
+      return window.__mc.bwState();
+    },
+    bwIsOwnBed: function (x, y, z) { return 是自家床(x, y, z); },
     bwBreakBed: function (team) {
       // 调试入口：直接把某队床标记为毁并触发判定，绕开 NET.on（自动化进场未真联机）
       BW.beds[team] = false;
