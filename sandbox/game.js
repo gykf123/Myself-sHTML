@@ -1,6 +1,6 @@
 /* =========================================================
    方块世界 · 迷你体素沙盒
-   纯前端实现：Three.js + 程序化贴图 + 区块网格合并
+   纯前端实现：Three.js + 官方 MC 1.8.8 真贴图 + 区块网格合并
    ========================================================= */
 (function () {
   'use strict';
@@ -202,6 +202,29 @@
   atlasCanvas.width = atlasCanvas.height = ATLAS;
   var actx = atlasCanvas.getContext('2d');
   actx.imageSmoothingEnabled = false;
+
+  // 官方 1.8.8 真贴图：mc-blocks.png 的 tile 顺序和下面 BLOCKS 的 top/side/bottom
+  // 索引一一对应；mc-items.png 用 drawItemIcon 的 kind 做索引（映射见下）。
+  // 两张图异步加载，加载完原位重画 canvas，所有 CanvasTexture 共用同一张源，
+  // 不需要重建区块网格，也不需要让玩家等图片下载完才能进世界。
+  var itemAtlasCanvas = document.createElement('canvas');
+  itemAtlasCanvas.width = itemAtlasCanvas.height = ATLAS;
+  var ictx = itemAtlasCanvas.getContext('2d');
+  ictx.imageSmoothingEnabled = false;
+  var MC_ITEM_TILES = {
+    apple: 0, armor_chest_chain: 1, armor_chest_diamond: 2, armor_chest_gold: 3,
+    armor_chest_iron: 4, armor_chest_leather: 5, armor_feet_chain: 6,
+    armor_feet_diamond: 7, armor_feet_gold: 8, armor_feet_iron: 9,
+    armor_feet_leather: 10, armor_head_chain: 11, armor_head_diamond: 12,
+    armor_head_gold: 13, armor_head_iron: 14, armor_head_leather: 15,
+    armor_legs_chain: 16, armor_legs_diamond: 17, armor_legs_gold: 18,
+    armor_legs_iron: 19, armor_legs_leather: 20, axe_diamond: 21, axe_gold: 22,
+    axe_iron: 23, axe_stone: 24, axe_wood: 25, bed: 26, coal: 27, cooked: 28,
+    diamond: 29, door: 30, gold: 31, iron: 32, leather: 33, raw: 34, stick: 35,
+    stone: 36, sword_diamond: 37, sword_gold: 38, sword_iron: 39,
+    sword_stone: 40, sword_wood: 41, tool_axe: 42, tool_diamond: 43,
+    tool_iron: 44, tool_stone: 45, tool_wood: 46, torch: 47
+  };
 
   function hashf(x, y, s) {
     var n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1442695041);
@@ -446,8 +469,7 @@
     }
   }
   paintAtlas();
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-    25, 26, 27, 28, 29, 30].forEach(function (t) { edgeDarken(t, 0.9); });
+  // 原版贴图自带像素明暗，不再额外描暗边；edgeDarken 保留给没有真图时的降级路径
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.magFilter = THREE.NearestFilter;
@@ -455,6 +477,56 @@
   atlasTex.generateMipmaps = false;
   atlasTex.flipY = false;
   if (THREE.sRGBEncoding) atlasTex.encoding = THREE.sRGBEncoding;
+
+  // 真贴图到位后：重画源 canvas + 逐个标记派生纹理更新。
+  // tileTexCache / heldFlatTex / iconCache 在后面才赋值，但 onload 是同步脚本跑完后的事件，
+  // 那时它们已经就绪；函数声明提升也让这里的调用没有问题。
+  function refreshTileTex(t) {
+    var tx = tileTexCache[t];
+    if (!tx || !tx.image || !tx.image.getContext) return;
+    var g = tx.image.getContext('2d');
+    g.clearRect(0, 0, TILE, TILE);
+    g.drawImage(atlasCanvas, (t % ATLAS_N) * TILE, ((t / ATLAS_N) | 0) * TILE,
+      TILE, TILE, 0, 0, TILE, TILE);
+    tx.needsUpdate = true;
+  }
+  function redrawHeldIcon(id) {
+    var tx = heldFlatTex[id];
+    if (!tx || !tx.image || !tx.image.getContext) return;
+    var g = tx.image.getContext('2d');
+    g.clearRect(0, 0, 48, 48);
+    drawItemIcon(g, itemIconKind(id));
+    tx.needsUpdate = true;
+  }
+  function refreshIconDOM() {
+    Object.keys(iconCache).forEach(function (k) { delete iconCache[k]; });
+    [renderHotbar, renderBag, renderArmorRow, renderCraft, renderCraftInv,
+      renderCraftGrid, renderSlots].forEach(function (fn) {
+      if (typeof fn === 'function') { try { fn(); } catch (e) {} }
+    });
+    var bagIcon = document.getElementById('bagIcon');
+    if (bagIcon) bagIcon.src = iconURL(1);
+    if (typeof renderHeld === 'function') { try { renderHeld(); } catch (e) {} }
+  }
+  function loadMCAtlas(url, kind) {
+    var img = new Image();
+    img.onload = function () {
+      if (kind === 'blocks') {
+        actx.clearRect(0, 0, ATLAS, ATLAS);
+        actx.drawImage(img, 0, 0);
+        atlasTex.needsUpdate = true;
+        Object.keys(tileTexCache).forEach(function (k) { refreshTileTex(+k); });
+      } else {
+        ictx.clearRect(0, 0, ATLAS, ATLAS);
+        ictx.drawImage(img, 0, 0);
+        Object.keys(heldFlatTex).forEach(function (k) { redrawHeldIcon(+k); });
+        refreshIconDOM();
+      }
+    };
+    img.src = url;
+  }
+  loadMCAtlas('mc-blocks.png?v=20261205b', 'blocks');
+  loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
   var CH = 16;            // 区块水平尺寸
@@ -1275,6 +1347,15 @@
     return (ITEMS[id] && ITEMS[id].name) || (BLOCKS[id] && BLOCKS[id].name) || ('物品' + id);
   }
   function drawItemIcon(g, kind) {
+    // 官方物品图标优先：16×16 原图像素直接放大 3 倍，不插值；
+    // 找不到映射的（例如锁链）继续走下面的手绘降级，保证功能不缺图标。
+    var mt = MC_ITEM_TILES[kind];
+    if (mt !== undefined && ictx) {
+      g.clearRect(0, 0, 48, 48);
+      g.drawImage(itemAtlasCanvas, (mt % ATLAS_N) * TILE, ((mt / ATLAS_N) | 0) * TILE,
+        TILE, TILE, 0, 0, 48, 48);
+      return;
+    }
     g.fillStyle = 'rgba(8,12,16,.22)'; g.fillRect(2, 2, 44, 44);
     if (kind === 'stick') {
       g.fillStyle = '#8d6235'; g.save(); g.translate(24, 24); g.rotate(-0.7);
