@@ -794,3 +794,11 @@
 - **教训**：调试进场（未真联机）时 `netBlockChanged` 首行 `if(!NET.on)return` 会让拆床调试失效，调试接口 `bwBreakBed` 改为直接改 beds + 调 bwCheckWin 绕开，产品逻辑不受影响。
 - **版本/验收**：game.js 缓存 `20261205k→l`（贴图内容未改故 mc-blocks 仍 k、mc-items 仍 b）；`node --check` 通过；线上 `game.js?v=20261205l` MD5 与本地一致（`6cda89c1…`）；门合成回归全过。share_world.json 是联机运行时数据未提交，仅精确提交 game.js + index.html。
 - **公告仍未发**：本环境无 Supabase 管理员凭据（pat.env 不存在、测试账号 role 已恢复 user），无法以管理员态调 fs-notify announce；已在项目留言板汇报并标注凭据恢复后需补发。
+
+## 2026-12-05 小小沙盒：起床战争自家床不可挖（commit b9963a2 / 70ab612）
+
+- **用户反馈「起床战争里为什么可以挖自己的床」**：根因是挖掘循环 `doMine` 只按方块 ID 认床（16 床脚/19 床头），完全没有床的队伍归属判断——准星对着任意一队的床都能挖，连自家复活点都能手滑拆掉，不符 MC 起床战争「自家床只有敌人能拆」的规矩。修复：新增 `是自家床(x,y,z)`（`BW.on` 且坐标落在 `BW.bedPos[BW.team]` 两格内），`doMine` 挖到床时先判归属，自家床直接 `mineReset()` + 提示「这是你自己的床，只有敌人能拆」并 return，不拆不广播。联机边界也覆盖：敌方拆我方床走敌方 doMine→广播 blk→我方 netBlockChanged 标记 beds[我方]=false，路径不变；同队另一玩家在自己设备上挖同样被本地规则拦住。
+- **调试基础设施两处修正（非产品逻辑）**：①`aimAt` 只改 P.yaw/P.pitch，但第一人称 `currentHit` 从 camera.position 发射，debug 进场后相机停在旧位置导致射线永远打不中——自动化一度误判「自家床挖不动」（假阳性）。修：`aimAt` 里先把 camera.position 同步到玩家眼睛。②`bwEnterDebug(team)` 原来在 bwEnter() 之前设 BW.team，被 bwEnter 内部 `BW.team=NET.myId%2` 覆盖，切蓝队视角无效——改为 bwEnter() 之后再覆盖。修好后端到端验证才可信：自家床挖 3 秒 left=16/beds 不变、敌床 2.3 秒挖掉 left=0、红蓝视角归属判断正确反转、零 JS 报错。
+- **教训**：自动化验证「挖不动」这类阴性结果时必须先确认阳性对照成立（同一射线能挖掉敌床），否则射线没命中也会伪装成「保护生效」——假阳性坑了一次。
+- **版本/验收**：game.js 缓存 `20261205l→m`（贴图未改）；`node --check` 通过。share_world.json 等联机运行时数据未提交，仅精确提交 game.js + index.html。
+- **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。
