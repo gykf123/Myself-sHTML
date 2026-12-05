@@ -151,7 +151,7 @@
   // 否则床旁边的草方块朝向床的那面会被整块砍掉，床板以上露出空洞（看着像方块消失）。
   function 邻面挡住(id) {
     var d = BLOCKS[id];
-    return !!(d && !d.bed && !d.door);
+    return !!(d && !d.bed && !d.door && !d.torch);
   }
 
   var SKINS = [
@@ -527,7 +527,7 @@
     };
     img.src = url;
   }
-  loadMCAtlas('mc-blocks.png?v=20261205e', 'blocks');
+  loadMCAtlas('mc-blocks.png?v=20261205h', 'blocks');
   loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
@@ -895,6 +895,95 @@
     }
   }
 
+  // 火把：原版是一根 0.16 格宽的细杆，顶端一撮火，不再画成整格方块。
+  // 侧面用 torch_on 提亮的竖条（上火焰下木杆），顶面用原版 fire 动画首帧，
+  // 底面贴地不画。火把自身发光，亮度不受洞穴天空光遮蔽影响。
+  function 火把几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
+    var def = BLOCKS[id], du = 1 / ATLAS_N;
+    var W = 0.16, H = 0.78, Y0 = 0.10;
+    var cx = x + (1 - W) / 2, cz = z + (1 - W) / 2;
+    for (var f = 0; f < 6; f++) {
+      var F = FACES[f];
+      if (F.d[1] < 0) continue;                 // 底面贴地，看不见
+      var tile = F.d[1] > 0 ? def.top : def.side;
+      var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
+      var u1 = u0 + du, v1 = v0 + du;
+      var s = (F.d[1] > 0 ? 1.25 : 1.0) * tint;
+      for (var t = 0; t < 6; t++) {
+        var k = TRI[t], vv = F.v[k];
+        P.push(cx + vv[0] * W, y + Y0 + vv[1] * H, cz + vv[2] * W);
+        U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
+        C.push(s, s, s);
+      }
+    }
+  }
+
+  // 天空光：从露天处向下照，遇到实心方块就被挡住；空气里再横向传 3 格、
+  // 每格衰减 3 级，让洞口有一小段渐亮。洞穴深处 sky=0，只有火把能照亮。
+  // 整张表在 buildMesh（区块 dirty）时算一次，运行时零成本。
+  function buildSkyLight(data) {
+    var sky = new Uint8Array(CH * CH * WH);
+    var open = new Uint8Array(CH * CH * WH);
+    var x, y, z, idx;
+    // 自上而下：open=1 表示这格空气头顶一路到天空没有遮挡
+    for (z = 0; z < CH; z++) {
+      for (x = 0; x < CH; x++) {
+        var clear = 1;
+        for (y = WH - 1; y >= 0; y--) {
+          idx = x + z * CH + y * CH * CH;
+          if (data[idx]) clear = 0;
+          else open[idx] = clear;
+        }
+      }
+    }
+    var DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    // 空气格的横向传播：路径上有墙就断，洞口边缘最多渗 3 格
+    for (y = 0; y < WH; y++) {
+      for (z = 0; z < CH; z++) {
+        for (x = 0; x < CH; x++) {
+          idx = x + z * CH + y * CH * CH;
+          if (data[idx]) continue;
+          var best = open[idx] ? 15 : 0;
+          if (best === 15) { sky[idx] = best; continue; }
+          for (var d = 0; d < 4; d++) {
+            var dx = DIRS[d][0], dz = DIRS[d][1];
+            for (var k = 1; k <= 3; k++) {
+              var nx = x + dx * k, nz = z + dz * k;
+              if (nx < 0 || nx >= CH || nz < 0 || nz >= CH) break;
+              var ni = nx + nz * CH + y * CH * CH;
+              if (data[ni]) break;
+              if (open[ni]) {
+                var lv = 15 - 3 * k;
+                if (lv > best) best = lv;
+              }
+            }
+          }
+          sky[idx] = best;
+        }
+      }
+    }
+    // 方块表面取相邻空气格中最亮的一份，作为这一格收到的天空光
+    for (y = 0; y < WH; y++) {
+      for (z = 0; z < CH; z++) {
+        for (x = 0; x < CH; x++) {
+          idx = x + z * CH + y * CH * CH;
+          if (!data[idx]) continue;
+          var b = 0, ni2;
+          if (y + 1 < WH) { ni2 = idx + CH * CH; if (!data[ni2] && sky[ni2] > b) b = sky[ni2]; }
+          if (y > 0) { ni2 = idx - CH * CH; if (!data[ni2] && sky[ni2] > b) b = sky[ni2]; }
+          for (var d2 = 0; d2 < 4; d2++) {
+            var ax = x + DIRS[d2][0], az = z + DIRS[d2][1];
+            if (ax < 0 || ax >= CH || az < 0 || az >= CH) continue;
+            ni2 = ax + az * CH + y * CH * CH;
+            if (!data[ni2] && sky[ni2] > b) b = sky[ni2];
+          }
+          sky[idx] = b;
+        }
+      }
+    }
+    return sky;
+  }
+
   function buildMesh(c) {
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
@@ -910,6 +999,7 @@
         }
       }
     }
+    var skyMap = buildSkyLight(data);
     var lightMap = null;
     if (torches.length) {
       lightMap = new Uint8Array(CH * CH * WH);
@@ -949,6 +1039,10 @@
             门几何(x, y, z, id, ox, oz, data, tint, P, U, C);
             continue;
           }
+          if (def.torch) {
+            火把几何(x, y, z, id, ox, oz, data, tint, P, U, C);
+            continue;
+          }
           for (var f = 0; f < 6; f++) {
             var F = FACES[f];
             var nx = x + F.d[0], ny = y + F.d[1], nz = z + F.d[2];
@@ -964,12 +1058,23 @@
             var tile = F.d[1] > 0 ? def.top : (F.d[1] < 0 ? def.bottom : def.side);
             var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
             var u1 = u0 + du, v1 = v0 + du;
-            var sh = F.s * tint;
-            // 火把烘焙光照：O(1) 查预烘焙的 lightMap，静态、无实时光源。
+            // 天空光遮蔽按「面」算：每个面取它朝向那格空气的天空光，
+            // 于是 1 格厚的墙朝洞穴那面是黑的、朝露天那面仍然亮，符合原版。
+            // 底光压到 0.035，sRGB 输出后接近全黑，但还能勉强看清轮廓。
+            var faceSky = skyMap[rowBase + x];
+            if (nx >= 0 && nx < CH && nz >= 0 && nz < CH && ny >= 0 && ny < WH) {
+              var nli = nx + nz * CH + ny * CH * CH;
+              if (!data[nli]) faceSky = skyMap[nli];
+            }
+            var light = 0.035 + 0.965 * (faceSky / 15);
             if (lightMap) {
               var tl = lightMap[rowBase + x];
-              if (tl > 0) sh = Math.min(1.35, sh * (1 + tl / 14 * 0.9));
+              if (tl > 0) {
+                var tlLight = 0.12 + 1.25 * (tl / 14);
+                if (tlLight > light) light = tlLight;
+              }
             }
+            var sh = F.s * tint * light;
             // 四个顶点各算一次 AO：内角更暗，立体感接近 MC，成本只在建网格时付一次
             var ao0 = vertexAO(data, ox, oz, x, y, z, F, F.v[0]);
             var ao1 = vertexAO(data, ox, oz, x, y, z, F, F.v[1]);
