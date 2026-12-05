@@ -3431,7 +3431,9 @@
   // 潜行保护如果只看 onGround 就会在闪断的那一帧放行、一步步蹭出边缘。
   function standingOnGround() {
     if (P.fly) return false;
-    return P.onGround || !playerCollides(P.pos.x, P.pos.y - 0.04, P.pos.z);
+    // onGround 会因落地浮点抖动闪断，脚下 4cm 内有方块时同样算「站着」。
+    // 注意这里不能取反：playerCollides(脚下) = true 才表示脚下有支撑。
+    return P.onGround || playerCollides(P.pos.x, P.pos.y - 0.04, P.pos.z);
   }
 
   var eyeNow = EYE;
@@ -6773,6 +6775,27 @@
       return window.__mc.bwState();
     },
     bwIsOwnBed: function (x, y, z) { return 是自家床(x, y, z); },
+    // 调试/自动化：确定性推进玩家物理 N 帧，用于复现潜行边缘防坠落等移动 bug
+    sim: function (mx, mz, sneak, frames, dt, shake) {
+      input.mx = mx; input.mz = mz; input.sneak = !!sneak; input.run = false; input.jump = false;
+      var d = dt || 1 / 60, n = frames || 60, trace = [];
+      for (var i = 0; i < n; i++) {
+        if (shake) P.onGround = false;   // 模拟落地检测闪断
+        updatePlayer(d);
+        if (i % 6 === 0) trace.push([+P.pos.x.toFixed(2), +P.pos.y.toFixed(2), +P.pos.z.toFixed(2), !!P.onGround]);
+      }
+      input.mx = 0; input.mz = 0; input.sneak = false;
+      return { x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2),
+        onGround: !!P.onGround, trace: trace };
+    },
+    probeSneak: function () {
+      return {
+        onGround: !!P.onGround,
+        below: playerCollides(P.pos.x, P.pos.y - 0.04, P.pos.z),
+        standing: standingOnGround(),
+        floorHere: floorAt(P.pos.x, P.pos.z, P.pos.y)
+      };
+    },
     bwBreakBed: function (team) {
       // 调试入口：直接把某队床标记为毁并触发判定，绕开 NET.on（自动化进场未真联机）
       BW.beds[team] = false;
