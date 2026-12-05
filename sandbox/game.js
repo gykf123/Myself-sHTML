@@ -527,7 +527,7 @@
     };
     img.src = url;
   }
-  loadMCAtlas('mc-blocks.png?v=20261205c', 'blocks');
+  loadMCAtlas('mc-blocks.png?v=20261205e', 'blocks');
   loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
