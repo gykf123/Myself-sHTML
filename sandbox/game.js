@@ -1478,7 +1478,8 @@
   var BW = {
     on: false, team: 0, beds: [true, true], bedPos: [[], []],
     spawn: [[0, 0, 0], [0, 0, 0]], genPos: [[0, 0, 0], [0, 0, 0]],
-    alive: [true, true], eliminated: false, won: false,
+    alive: [true, true], eliminated: false, won: false, lost: false,
+    over: false,                  // 对局是否已结算（胜或负），防止重复弹窗/继续发资源
     kills: 0, iron: 0, diamonds: 0, genAt: 0, diamondAt: 0,
     diamondPos: [0, 41, 0],
     savedBag: null    // 进竞技场前的背包快照，退出时还原，不把永久世界的装备带进来
@@ -3239,7 +3240,7 @@
 
   // 起床战争重生：回自己基地，带一套搭路用的基础方块
   function bwRespawn() {
-    if (!BW.on || BW.eliminated) return;
+    if (!BW.on || BW.eliminated || BW.over) return;
     dead = false;
     hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
     hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0;
@@ -5357,15 +5358,9 @@
     setBlock(BW.genPos[team][0], 41, BW.genPos[team][2], 12, true);
   }
 
-  function bwEnter() {
-    BW.on = true;
-    BW.won = false; BW.eliminated = false; BW.kills = 0;
-    BW.beds = [true, true]; BW.bedPos = [[], []];
-    BW.team = NET.myId % 2;              // 0 红队，1 蓝队
-    BW.alive = [true, true]; BW.genAt = 0; BW.diamondAt = 0; BW.iron = 0; BW.diamonds = 0;
-    // 存一份进场前的背包，退出时还原；进场后一律用竞技场专属装备
-    BW.savedBag = 背包数据();
-    bwKit();
+  // 建竞技场地图（确定性生成，所有客户端各自建同一张图）。进场和「再来一局」都走这里：
+  // 先把所有方块改动清掉、重新生成虚空基底，再摆两队基地岛 + 中岛 + 南北资源岛。
+  function bwBuildArena() {
     P.pos.set(0, 60, 0);
     载入公共世界('BW');   // BEDWARS 模式下 genChunk 产出虚空，不会有树和草
 
@@ -5382,20 +5377,87 @@
     bwIsland(0, 15, 4, 7, 9);     // 南资源岛：木板
     setBlock(0, 41, -15, 13, true);
     setBlock(0, 41, 15, 13, true);
-    BW.spawn[BW.team] = [BW.team ? 20.5 : -20.5, 42.2, 2.5];
+    BW.spawn[0] = [-20.5, 42.2, 2.5];
+    BW.spawn[1] = [20.5, 42.2, 2.5];
+  }
 
+  // 进入起床战争。队伍按玩家 id 定，整场不变；「再来一局」也沿用原队伍。
+  function bwEnter() {
+    BW.on = true;
+    BW.team = NET.myId % 2;              // 0 红队，1 蓝队
+    // 存一份进场前的背包，退出时还原；进场后一律用竞技场专属装备
+    BW.savedBag = 背包数据();
+    bwRestart(true);                     // 首次进场也走统一重置流程
+  }
+
+  // 重置一局：清结算/淘汰/资源状态、重建地图、发新装备、传送回基地。
+  // silent=true 时不广播（进场或收到别人的 bwReset 时用），否则广播让全房间同步。
+  function bwRestart(silent) {
+    if (!BW.on) return;
+    BW.won = false; BW.lost = false; BW.over = false; BW.eliminated = false;
+    BW.kills = 0;
+    BW.beds = [true, true]; BW.bedPos = [[], []];
+    BW.alive = [true, true];
+    BW.genAt = 0; BW.diamondAt = 0; BW.iron = 0; BW.diamonds = 0;
+    // 关掉结算面板和商店，避免重置后还盖在画面上
+    var res = document.getElementById('bwResult');
+    if (res) res.classList.add('hide');
+    var shop = document.getElementById('bwShop');
+    if (shop) shop.classList.add('hide');
+    // 复活状态（上一局可能已阵亡/淘汰）
+    dead = false;
+    bwKit();
+    bwBuildArena();
     var sp = BW.spawn[BW.team];
     P.pos.set(sp[0], sp[1], sp[2]);
+    P.vel.set(0, 0, 0);
+    fallStartY = null; jumpStarted = false;
     dropPlayerToGround();
     var badge = document.getElementById('seedBadge');
     if (badge) badge.textContent = 'BW · 起床战争 · ' + (BW.team ? '蓝队' : '红队');
-    showTip('起床战争：守住床，去中岛挖钻石，搭路拆掉敌方的床！');
+    bwRenderShop();
+    if (!silent) netSend({ t: 'bwReset' });
+    showTip('新的一局：守住床，去中岛挖钻石，搭路拆掉敌方的床！');
+    sfx(660, 0.12, 'triangle', 0.08);
+  }
+
+  // 胜负判定：某队「床被毁 + 全队淘汰（alive=false）」即判负，对方胜。
+  // 本机拆床/淘汰、以及收到远端的 bwBed/bwOut 都调用；BW.over 保证只结算一次。
+  function bwCheckWin() {
+    if (!BW.on || BW.over) return;
+    var enemy = BW.team ? 0 : 1;
+    var enemyDown = !BW.beds[enemy] && !BW.alive[enemy];
+    var selfDown = !BW.beds[BW.team] && !BW.alive[BW.team];
+    if (!enemyDown && !selfDown) return;
+    BW.over = true;
+    BW.won = enemyDown && !selfDown;
+    BW.lost = selfDown;
+    if (selfDown) BW.eliminated = true;
+    var win = BW.won;
+    showTip(win ? '胜利！敌方床已毁、队伍被淘汰！' : '失败！你的床已被毁、队伍被淘汰');
+    sfx(win ? 660 : 130, 0.5, win ? 'triangle' : 'sawtooth', 0.15);
+    vibrate([80, 60, 80]);
+    var res = document.getElementById('bwResult');
+    if (res) {
+      var t = document.getElementById('bwResultTitle');
+      var sub = document.getElementById('bwResultSub');
+      var k = document.getElementById('bwResultKills');
+      var tm = document.getElementById('bwResultTeam');
+      if (t) { t.textContent = win ? '胜 利 ！' : '失 败'; t.style.color = win ? '#ffd76b' : '#ff7b7b'; }
+      if (sub) sub.textContent = win ? '敌方床已毁，队伍全部淘汰' : '你的床已毁、队伍被淘汰，再来一局！';
+      if (k) k.textContent = BW.kills;
+      if (tm) tm.textContent = BW.team ? '蓝队' : '红队';
+      res.classList.remove('hide');
+    }
+    var shop = document.getElementById('bwShop');
+    if (shop) shop.classList.add('hide');
+    停止操作();
   }
 
   // 资源点：自家岛每 10 秒 +1 铁；中岛钻石点每 15 秒 +1 钻石。
   // 两个计时器独立，站哪个点收哪种资源，不用镐子也能发展（挖矿仍可以更快）。
   function bwTick(dt) {
-    if (!BW.on || BW.eliminated || BW.won) return;
+    if (!BW.on || BW.eliminated || BW.won || BW.lost || BW.over) return;
     BW.genAt += dt;
     BW.diamondAt = (BW.diamondAt || 0) + dt;
     if (BW.genAt >= 10) {
@@ -5427,6 +5489,7 @@
     BW.eliminated = true;
     BW.alive[BW.team] = false;
     netSend({ t: 'bwOut', team: BW.team });
+    bwCheckWin();   // 本机淘汰：若床也没了，立即判负并结算
   }
 
   function bwOpenShop() {
@@ -5798,6 +5861,7 @@
         netSend({ t: 'bwBed', team: t });
         showTip((t === BW.team ? '你的' : '敌方') + '床被拆了！' +
           (t === BW.team ? '你不会再复活' : '对面不能再复活'));
+        bwCheckWin();   // 本机拆床：若对方也已淘汰，立即判胜
         break;
       }
     }
@@ -5997,16 +6061,17 @@
         if (!BW.on) break;
         BW.beds[m.team] = false;
         showTip((m.team === BW.team ? '你的' : '敌方') + '床被拆了！');
+        bwCheckWin();
         break;
       case 'bwOut':
         if (!BW.on) break;
         BW.alive[m.team] = false;
-        // 敌队床已毁且队员全淘汰 → 胜利
-        if (m.team !== BW.team && !BW.beds[m.team] && !BW.won) {
-          BW.won = true;
-          showTip('胜利！敌方床已毁、队伍被淘汰！');
-          sfx(660, 0.5, 'triangle', 0.15);
-        }
+        bwCheckWin();   // 判胜/判负统一交给 bwCheckWin，本机和远端走同一套规则
+        break;
+      case 'bwReset':
+        // 有人点了「再来一局」：全房间一起重置（地图确定性生成，各端一致）
+        if (!BW.on) break;
+        bwRestart(true);
         break;
       case 'bye':
         showTip('连接已断开');
@@ -6124,7 +6189,9 @@
       应用背包数据(BW.savedBag);
       BW.savedBag = null;
     }
-    BW.on = false; BW.won = false; BW.eliminated = false;
+    BW.on = false; BW.won = false; BW.lost = false; BW.over = false; BW.eliminated = false;
+    var bwRes = document.getElementById('bwResult');
+    if (bwRes) bwRes.classList.add('hide');
     NET.uid = ''; NET.verified = false; NET.bagTimer = 0;
     if (NET.connT) { clearInterval(NET.connT); NET.connT = null; }
     if (NET.ws) { try { NET.ws.onclose = null; NET.ws.close(); } catch (e) { } NET.ws = null; }
@@ -6484,6 +6551,18 @@
     });
   })();
 
+  /* 起床战争结算面板按钮：再来一局（广播重置）/ 退出房间 */
+  (function () {
+    var again = document.getElementById('bwAgain');
+    var quit = document.getElementById('bwQuit');
+    if (again) again.addEventListener('click', function () { bwRestart(false); });
+    if (quit) quit.addEventListener('click', function () {
+      var res = document.getElementById('bwResult');
+      if (res) res.classList.add('hide');
+      netLeave(false);
+    });
+  })();
+
   window.__mc = {
     // 调试/自动化专用：把挖矿速度按倍数缩放（1 = 原版速度）。只影响 doMine 的累计，不改方块表
     mineScale: 1,
@@ -6659,6 +6738,28 @@
     setSeed: function (t, regen) { applySeed(t, regen !== false); return WORLD.seedText; },
     craft: function (i) { craftRecipe(i); return inv.map(function (x) { return x ? [x.id, x.n] : 0; }); },
     recipes: function () { return RECIPES; },
+    // 调试/自动化：起床战争状态与结算/重置
+    bwState: function () {
+      var res = document.getElementById('bwResult');
+      return {
+        on: BW.on, team: BW.team, beds: BW.beds.slice(), alive: BW.alive.slice(),
+        won: BW.won, lost: BW.lost, over: BW.over, eliminated: BW.eliminated,
+        kills: BW.kills, resultVisible: !!(res && !res.classList.contains('hide')),
+        resultTitle: (document.getElementById('bwResultTitle') || {}).textContent || '',
+        pos: [Math.round(P.pos.x * 10) / 10, Math.round(P.pos.y * 10) / 10, Math.round(P.pos.z * 10) / 10]
+      };
+    },
+    bwEnterDebug: function (team) { BW.team = team ? 1 : 0; bwEnter(); return window.__mc.bwState(); },
+    bwBreakBed: function (team) {
+      // 调试入口：直接把某队床标记为毁并触发判定，绕开 NET.on（自动化进场未真联机）
+      BW.beds[team] = false;
+      netSend({ t: 'bwBed', team: team });
+      showTip((team === BW.team ? '你的' : '敌方') + '床被拆了！');
+      bwCheckWin();
+      return window.__mc.bwState();
+    },
+    bwOutTeam: function (team) { BW.alive[team] = false; netSend({ t: 'bwOut', team: team }); bwCheckWin(); return window.__mc.bwState(); },
+    bwRestartDebug: function (silent) { bwRestart(silent !== false); return window.__mc.bwState(); },
     // 调试/自动化：3×3 合成网格
     craftCell: function (i, which) {
       var g = which === 'bag' ? bagCraftGrid : craftGrid;

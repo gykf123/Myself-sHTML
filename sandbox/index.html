@@ -679,6 +679,19 @@
   </div>
 </div>
 
+<!-- 起床战争结算：胜负判定后弹出，可再来一局（重置房间）或退出 -->
+<div class="overlay hide" id="bwResult">
+  <div class="panel" style="padding:22px 26px;min-width:min(320px,86vw);text-align:center">
+    <div id="bwResultTitle" style="font-size:26px;font-weight:800;margin-bottom:6px">胜利！</div>
+    <div id="bwResultSub" style="font-size:13px;color:#8fa4b8;margin-bottom:16px">敌方床已毁，队伍全部淘汰</div>
+    <div style="font-size:13px;margin-bottom:18px">本局击杀：<b id="bwResultKills">0</b> · 队伍：<b id="bwResultTeam">—</b></div>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <button id="bwAgain" style="flex:1;padding:10px 16px">再来一局</button>
+      <button id="bwQuit" style="flex:1;padding:10px 16px">退出房间</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay hide" id="craft">
   <div class="panel craft-panel">
     <div style="display:flex;justify-content:space-between;align-items:center">
@@ -869,7 +882,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261205k"></script>
+<script src="game.js?v=20261205l"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。
