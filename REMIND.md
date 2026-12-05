@@ -802,3 +802,10 @@
 - **教训**：自动化验证「挖不动」这类阴性结果时必须先确认阳性对照成立（同一射线能挖掉敌床），否则射线没命中也会伪装成「保护生效」——假阳性坑了一次。
 - **版本/验收**：game.js 缓存 `20261205l→m`（贴图未改）；`node --check` 通过。share_world.json 等联机运行时数据未提交，仅精确提交 game.js + index.html。
 - **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。
+
+## 2026-12-05 小小沙盒：潜行防坠落闪断修复（commit 952ae28）
+
+- **用户反馈「潜行仍然会掉下去」附视频**：视频是 BedWars 石砖空岛，玩家在平台边缘潜行走，仍掉出边缘。排查发现 `standingOnGround()` 写反：`return P.onGround || !playerCollides(P.pos.x, P.pos.y-0.04, P.pos.z)`——`playerCollides(脚下)` 为 true 才表示脚下有方块，取反后在 onGround 闪断那一帧反而判成「没站着」，直接关掉潜行防坠落保护（`doMine` 前的分轴掐移动逻辑依赖 standingOnGround）。掉帧/浮点抖动时 onGround 会闪断，玩家就能蹭出边缘掉下去。修复：去掉 `!`，脚下 4cm 内有方块也算站着。
+- **决定性对照实验（关键教训）**：改动前先自测平地潜行是「通过」的（玩家停在边缘不掉），差点误判没问题。真正复现要用**间歇 onGround 闪断**场景（每 7 帧强制 onGround=false 模拟掉帧）：bug 版玩家走到 x=5.3、y=39.52 掉下去；修复版停在 x=5.28、y=41 不掉。对照实验才坐实根因——**夜间/抖动类 bug 必须复现真实触发条件，静态场景「通过」不代表修好了**。为此加了 `__mc.sim(mx,mz,sneak,frames,dt,shake)` 确定性推进物理的接口和 `probeSneak()` 只读探针。
+- **版本/验收**：game.js 缓存 `20261205m→n`；`node --check` 通过；三组回归全过（潜行直走边缘停住 x=4.67、不潜行掉到 y=18、潜行斜走停住），零 JS 报错；BedWars 基地岛边缘潜行也停住不掉。share_world.json 等运行时数据未提交，仅提交 game.js + index.html。
+- **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。
