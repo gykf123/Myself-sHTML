@@ -528,12 +528,13 @@
         ictx.clearRect(0, 0, ATLAS, ATLAS);
         ictx.drawImage(img, 0, 0);
         Object.keys(heldFlatTex).forEach(function (k) { redrawHeldIcon(+k); });
+        if (typeof redrawLootIcon === 'function') Object.keys(looTexCache).forEach(function (k) { redrawLootIcon(+k); });
         refreshIconDOM();
       }
     };
     img.src = url;
   }
-  loadMCAtlas('mc-blocks.png?v=20261205j', 'blocks');
+  loadMCAtlas('mc-blocks.png?v=20261205k', 'blocks');
   loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
@@ -706,13 +707,22 @@
     if (!c) return;
     var lx = x - cx * CH, lz = z - cz * CH;
     var idx = lx + lz * CH + y * CH * CH;
-    if (c.data[idx] === id) return;
+    var oldId = c.data[idx];
+    if (oldId === id) return;
     c.data[idx] = id;
     c.dirty = true;
     if (lx === 0) markDirty(cx - 1, cz);
     if (lx === CH - 1) markDirty(cx + 1, cz);
     if (lz === 0) markDirty(cx, cz - 1);
     if (lz === CH - 1) markDirty(cx, cz + 1);
+    // 火把光跨区块传播：放/挖火把时，半径 TORCH_R 内的邻区块也要重烘焙，
+    // 否则边缘那半边光会残留或缺失（就是「火把一边照不到」的另一半原因）。
+    if (是火把(id) || 是火把(oldId)) {
+      var rad = Math.ceil(TORCH_R / CH);
+      for (var dcx = -rad; dcx <= rad; dcx++) {
+        for (var dcz = -rad; dcz <= rad; dcz++) markDirty(cx + dcx, cz + dcz);
+      }
+    }
     var e = edits.get(ckey(cx, cz));
     if (!e) { e = new Map(); edits.set(ckey(cx, cz), e); }
     e.set(idx, id);
@@ -1001,14 +1011,18 @@
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
     var du = 1 / ATLAS_N;
-    // 先收集本区块内的火把，并把光照一次性烘焙进查找表 lightMap。
-    // 这样每个面只需 O(1) 查表，不必对每个面遍历所有火把——火把多时不掉帧。
-    // 只在 buildMesh（区块 dirty）时跑一次，平时零成本。
+    // 收集火把并烘焙到本区块的 lightMap，每个面 O(1) 查表。
+    // 关键：要连相邻区块边缘 TORCH_R 格内的火把一起收集——火把光半径 6，
+    // 放在区块边上时另一半本来该照到邻区块；只收集本区块会把光从中间截断，
+    // 看起来就是「火把有一边照不到」。边界外用 getBlock 全局查询。
     var torches = [];
     for (var ty = 0; ty < WH; ty++) {
-      for (var tz = 0; tz < CH; tz++) {
-        for (var tx = 0; tx < CH; tx++) {
-          if (是火把(data[tx + tz * CH + ty * CH * CH])) torches.push([tx, ty, tz]);
+      for (var tz = -TORCH_R; tz < CH + TORCH_R; tz++) {
+        for (var tx = -TORCH_R; tx < CH + TORCH_R; tx++) {
+          var tid;
+          if (tx >= 0 && tx < CH && tz >= 0 && tz < CH) tid = data[tx + tz * CH + ty * CH * CH];
+          else tid = getBlock(ox + tx, ty, oz + tz);
+          if (是火把(tid)) torches.push([tx, ty, tz]);
         }
       }
     }
@@ -1124,6 +1138,8 @@
       scene.add(mesh);
       c.mesh = mesh;
     }
+    // 调试用：保留本区块烘焙的火把光图，供 __mc.probeLight 验证跨区块光照连续性
+    c.lightMap = lightMap;
     c.dirty = false;
   }
 
@@ -2439,16 +2455,52 @@
   var LOOT_PICK = 1.5;          // 原版吸附半径约 1.5 格
   var LOOT_LIFE = 300;          // 5 分钟后消失
   var loots = [];
-  // 原版掉落物是 0.25 格见方的小方块，旋转时六个面都能看到方块贴图。
-  // 之前做成了压扁的片子，转到侧面就成一条看不见的线，捡起来像凭空消失
-  var lootGeo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
+  // MC 原版掉落物：方块类掉的是 3D 小方块（六面贴方块贴图），
+  // 非方块物品（工具/煤炭/生肉等）掉的是一张图标面片，两者都自转、都不面向相机。
+  // 关键：物品号和方块号是两套——煤炭物品 24 其实是「开门」方块，
+  // 之前不管什么 id 都拿去查方块侧面贴图，所以大多数掉落物显示成了乱七八糟的方块。
+  var lootGeo = new THREE.BoxGeometry(0.25, 0.25, 0.25);   // 方块类：3D 小方块
+  var lootFlatGeo = new THREE.PlaneGeometry(0.3, 0.3);     // 物品类：图标面片
+  function 掉落是方块(id) { return !!BLOCKS[id] && !ITEMS[id]; }
+  var looTexCache = {};
+  function looTex(id) {
+    if (looTexCache[id]) return looTexCache[id];
+    var cv = document.createElement('canvas');
+    cv.width = cv.height = 48;
+    var g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    drawItemIcon(g, itemIconKind(id) || 'stone');
+    var tx = new THREE.CanvasTexture(cv);
+    tx.magFilter = THREE.NearestFilter;
+    tx.minFilter = THREE.NearestFilter;
+    tx.generateMipmaps = false;
+    if (THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding;
+    looTexCache[id] = tx;
+    return tx;
+  }
+  // 图集异步到达后重画已缓存的掉落物图标，否则会一直是手绘降级版
+  function redrawLootIcon(id) {
+    var tx = looTexCache[id];
+    if (!tx || !tx.image || !tx.image.getContext) return;
+    var g = tx.image.getContext('2d');
+    g.clearRect(0, 0, 48, 48);
+    drawItemIcon(g, itemIconKind(id) || 'stone');
+    tx.needsUpdate = true;
+  }
   var lootMatCache = {};
-  // 掉落物直接用方块侧面贴图：不用 TextureLoader 去加载 dataURL，
-  // 原来每个掉落物都 new 一个 loader + material，掉几十个就全是 WebGL 资源泄漏
   function lootMat(id) {
     var key = 'lm' + id;
     if (lootMatCache[key]) return lootMatCache[key];
-    var m = new THREE.MeshBasicMaterial({ map: blockSideTex(id), fog: true });
+    var m;
+    if (掉落是方块(id)) {
+      // 方块掉落物：六面都贴它自己的方块贴图（原版就是这样）
+      m = new THREE.MeshBasicMaterial({ map: blockSideTex(id), fog: true });
+    } else {
+      // 物品掉落物：图标面片，双面可见，不面向相机（跟着自转）
+      m = new THREE.MeshBasicMaterial({
+        map: looTex(id), transparent: true, alphaTest: 0.1, fog: true, side: THREE.DoubleSide
+      });
+    }
     lootMatCache[key] = m;
     return m;
   }
@@ -2469,7 +2521,7 @@
       scene.remove(old.m);
       lootTake({ id: old.id, n: old.n });
     }
-    var mesh = new THREE.Mesh(lootGeo, lootMat(id));
+    var mesh = new THREE.Mesh(掉落是方块(id) ? lootGeo : lootFlatGeo, lootMat(id));
     mesh.position.set(x + 0.5 + (Math.random() - 0.5) * 0.4, y + 0.45 + Math.random() * 0.2, z + 0.5 + (Math.random() - 0.5) * 0.4);
     scene.add(mesh);
     loots.push({
@@ -6514,6 +6566,16 @@
     setTod: function (v) { tod = Math.max(0, Math.min(0.999, v)); applyTime(); return tod; },
     time: function () {
       return { tod: tod, night: isNight, light: Math.round(blockMat.color.r * 100) / 100, sky: '#' + scene.background.getHexString(), cloud: '#' + clouds.children[0].material.color.getHexString() };
+    },
+    // 调试用：读某格烘焙的火把光级（0~14，-1=区块未加载/无光图）。
+    // 用于验证区块边界两侧光照连续：火把放 x=15 时，x=14 与 x=16 应接近。
+    probeLight: function (x, y, z) {
+      var cx = Math.floor(x / CH), cz = Math.floor(z / CH);
+      var c = chunks.get(ckey(cx, cz));
+      if (!c || !c.lightMap) return -1;
+      var lx = x - cx * CH, lz = z - cz * CH;
+      if (y < 0 || y >= WH) return -1;
+      return c.lightMap[lx + lz * CH + y * CH * CH] || 0;
     },
     ach: function () { return { got: achGot, done: achDone(), total: ACH.length, counters: { mine: mineCount, place: placeCount, kill: killCount, walk: Math.round(walkDist), depth: maxDepth } }; },
     openAch: function () { 显示面板('ach'); },
