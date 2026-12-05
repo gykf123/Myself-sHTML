@@ -3404,6 +3404,10 @@
   var bagEl = document.getElementById('bag');
   var bagGridEl = document.getElementById('bagGrid');
   var bagHotEl = document.getElementById('bagHot');
+  // 工作台面板里的玩家背包（原版工作台下方那 36 格）
+  var craftBagGridEl = document.getElementById('craftBagGrid');
+  var craftBagHotEl = document.getElementById('craftBagHot');
+  var SLOT_BOXES = [bagGridEl, bagHotEl, craftBagGridEl, craftBagHotEl].filter(Boolean);
 
   function renderHotbar() {
     hotbarEl.innerHTML = '';
@@ -3554,7 +3558,7 @@
   }
   function slotIndexFrom(e) {
     var el = e.target;
-    while (el && el !== bagGridEl && el !== bagHotEl) {
+    while (el && SLOT_BOXES.indexOf(el) < 0) {
       if (el.getAttribute && el.getAttribute('data-i') !== null) break;
       el = el.parentNode;
     }
@@ -3607,7 +3611,7 @@
       bagDragTo(src, dst);
     }
     function end() { bagDragSrc = -1; }
-    [bagGridEl, bagHotEl].forEach(function (box) {
+    SLOT_BOXES.forEach(function (box) {
       box.addEventListener('dragstart', start);
       box.addEventListener('dragover', over);
       box.addEventListener('drop', drop);
@@ -3652,6 +3656,20 @@
     for (var j = 0; j < HOTBAR_SIZE; j++) h2 += bagSlotHTML(inv[j], j, true);
     bagHotEl.innerHTML = h2;
     renderArmorRow();
+    // 原版背包顶部就是 2×2 合成格，和储物格同屏显示，不再单独分页
+    renderCraftGrid();
+    renderCraftBag();
+  }
+
+  // 工作台面板下方的玩家背包：和背包面板共用同一套格子与交互
+  function renderCraftBag() {
+    if (!craftBagGridEl || !craftBagHotEl) return;
+    var h = '';
+    for (var i = HOTBAR_SIZE; i < INV_SIZE; i++) h += bagSlotHTML(inv[i], i, false);
+    craftBagGridEl.innerHTML = h;
+    var h2 = '';
+    for (var j = 0; j < HOTBAR_SIZE; j++) h2 += bagSlotHTML(inv[j], j, true);
+    craftBagHotEl.innerHTML = h2;
   }
 
   function renderArmorRow() {
@@ -3702,7 +3720,7 @@
     bagClickSlot(i, 0, !!(e.shiftKey));
   }
   function bindBagLongPress() {
-    [bagGridEl, bagHotEl].forEach(function (box) {
+    SLOT_BOXES.forEach(function (box) {
       box.addEventListener('pointerdown', function (e) {
         if (e.pointerType === 'mouse') return;       // 鼠标用真右键
         var i = slotIndexFrom(e);
@@ -3779,12 +3797,13 @@
         '<div class="rinfo"><b>' + itemName(r.out[0]) + '</b><small>' + r.desc + '</small><div class="rmats">' + need + '</div></div>' +
         '<button data-r="' + i + '"' + (ok ? '' : ' disabled') + '>' + (ok ? '合成' : '缺材料') + '</button></div>';
     }
-    // 工作台界面和背包「合成」页共用同一张配方表，两边一起刷新
+    // 工作台和背包共用同一套配方表与 3×3 / 2×2 网格
     ['recipeList', 'bagRecipeList'].forEach(function (id) {
       var box = document.getElementById(id);
       if (box) box.innerHTML = h;
     });
     renderCraftGrid();
+    renderCraftBag();
   }
 
   /* ---------- MC 风格 3×3 合成网格 ---------- */
@@ -3849,6 +3868,8 @@
   // 合成界面里选中的材料格：合成面板盖住了背包，必须也能在里面挑材料
   var craftPick = -1;
   function craftSelId() {
+    // 原版交互：先在背包里拿起一叠，再点合成格放入；没拿东西才退回热键栏选中格
+    if (heldItem) return heldItem.id;
     if (craftPick >= 0 && craftPick < INV_SIZE && inv[craftPick]) return inv[craftPick].id;
     return selectedId();
   }
@@ -3941,8 +3962,13 @@
     if (i < 0 || i >= g.length) return;
     if (g[i]) { gridTake(i, g); return; }
     var id = craftSelId();
-    if (!id) { showTip('先点下面材料栏里的物品，再点格子'); return; }
-    if (!takeItems(id, 1)) { showTip('材料不够'); return; }
+    if (!id) { showTip('先从背包拿起材料，再点合成格'); return; }
+    if (heldItem && heldItem.id === id) {
+      // 材料已经在「手上」这一叠里，直接从手上扣一个，不再从背包重复扣
+      heldItem.n--;
+      if (heldItem.n <= 0) heldItem = null;
+      showHeld();
+    } else if (!takeItems(id, 1)) { showTip('材料不够'); return; }
     if (craftPick >= 0 && (!inv[craftPick] || inv[craftPick].id !== id)) craftPick = -1;
     g[i] = { id: id, n: 1 };
     saveDirty = true;
@@ -4151,8 +4177,7 @@
     bagEl.classList.remove('hide');
   });
   document.getElementById('bagClose').addEventListener('click', closeBag);
-  bagGridEl.addEventListener('pointerup', bagTap);
-  bagHotEl.addEventListener('pointerup', bagTap);
+  SLOT_BOXES.forEach(function (box) { box.addEventListener('pointerup', bagTap); });
   // 护甲槽：点一下穿/脱（拖过去也能穿，见 bindArmorDrag）
   var armorRowEl = document.getElementById('armorRow');
   if (armorRowEl) armorRowEl.addEventListener('pointerup', function (e) {
@@ -4167,7 +4192,7 @@
   bindBagDrag();
   bindBagLongPress();
   // 背包格子右键＝拆分/放一个，别被全局「禁用右键菜单」挡掉
-  [bagGridEl, bagHotEl].forEach(function (box) {
+  SLOT_BOXES.forEach(function (box) {
     box.addEventListener('contextmenu', function (e) {
       var i = slotIndexFrom(e);
       if (i < 0) return;
@@ -4263,6 +4288,7 @@
     if (achPanelOpen) renderAch();
   }
   function 关闭面板() {
+    if (heldItem) stashHeld();   // 在工作台里拿着的材料先放回背包，别凭空消失
     ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'].forEach(function (k) {
       var el = document.getElementById(k);
       if (el) el.classList.add('hide');
@@ -4282,9 +4308,7 @@
     if (cb && cb.classList.contains('on')) cb.classList.remove('on');
   });
 
-  document.getElementById('btnCraft').addEventListener('click', function (e) {
-    e.stopPropagation(); renderCraft(); 显示面板('craft');
-  });
+  // 工作台只能对着工作台方块右键打开——顶栏不再提供「随身合成台」
   document.getElementById('craftClose').addEventListener('click', 关闭面板);
   // 配方列表点击委托：工作台界面和背包合成页是两张同构的表
   function bindRecipeList(id, g, cols) {
@@ -4336,22 +4360,6 @@
       if (e.target.closest && e.target.closest('[data-out]')) gridCraft(pair[1], pair[2]);
     });
   });
-
-  // 背包「物品 / 合成」分页
-  var bagTabs = document.querySelectorAll('.bag-tab');
-  for (var ti = 0; ti < bagTabs.length; ti++) {
-    (function (tab) {
-      tab.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var which = tab.getAttribute('data-bagtab');
-        for (var tj = 0; tj < bagTabs.length; tj++) bagTabs[tj].classList.toggle('on', bagTabs[tj] === tab);
-        var items = document.getElementById('bagItems'), craft = document.getElementById('bagCraft');
-        if (items) items.classList.toggle('hide', which !== 'items');
-        if (craft) craft.classList.toggle('hide', which !== 'craft');
-        if (which === 'craft') renderCraft();
-      });
-    })(bagTabs[ti]);
-  }
 
   /* ===================== 12.7 MC 经典皮肤贴图 ===================== */
   // 官方 1.8 皮肤（64×64）UV，格式 [x, y, w, h]，顺序：上/下/右/前/左/后

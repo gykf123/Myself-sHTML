@@ -128,7 +128,8 @@
     bottom:calc(10px + env(safe-area-inset-bottom));transform:none;
     width:calc(var(--slot) + 4px);height:calc(var(--slot) + 10px);border-radius:0;
     background:#8b8b8b;border:2px solid #373737;
-    box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9;overflow:hidden;padding:0;z-index:11}
+    box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9;overflow:hidden;padding:0;z-index:11;
+    pointer-events:auto}
   #btnBag img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated;display:block}
   html.ui-portrait #btnBag{bottom:calc(10px + 88px + 8px + env(safe-area-inset-bottom))}
   .bag-panel{background:#c6c6c6;color:#3b3b3b;border:3px solid #555;border-radius:0;
@@ -216,6 +217,9 @@
   #craft .craft-panel .craft-top{background:#b8b8b8;border-color:#888;border-radius:0}
   #craft .craft-panel .craft-arrow,#craft .craft-panel .craft-result,#craft .craft-panel .craft-hint{color:#444}
   #craft .craft-panel .bag-close{background:#8b8b8b;border:2px solid #555;border-radius:0;color:#fff;font-family:inherit}
+  .recipe-book{font-size:11px;color:#444;border-top:1px solid #999;padding-top:5px}
+  .recipe-book summary{cursor:pointer}
+  .recipe-book .recipe-list{max-height:120px;margin-top:5px}
   #loading{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
     background:#0b1016;color:#9fb3c8;font-size:13px;letter-spacing:2px}
 
@@ -367,6 +371,12 @@
   /* 工作台的配方表原来自由撑高，把上面的材料栏挤到只剩一行，背包几乎看不见 */
   #recipeList{display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow-y:auto;padding-right:2px;flex:none}
   .craft-top{flex:none}
+  /* MC 背包的护甲四格在右上竖排；2×2 合成格在左上，两者并排 */
+  .bag-main{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+  .bag-main .bag-craft-side{display:flex;flex-direction:column;gap:5px}
+  .bag-main .craft-grid{grid-template-columns:repeat(2,44px);grid-template-rows:repeat(2,44px)}
+  .bag-main .armor-row{flex-direction:column;margin:0}
+  .bag-main .recipe-list{max-height:86px;gap:3px}
   .armor-row{display:flex;gap:6px;margin:2px 0 6px}
   .armor-slot{width:42px;height:42px;border:2px solid #373737;border-radius:0;
     background:#8b8b8b;box-shadow:inset 2px 2px 0 #6b6b6b,inset -2px -2px 0 #b9b9b9;
@@ -575,13 +585,8 @@
     </svg>
   </div>
 
-  <!-- 顶部图标栏 -->
-  <div id="topbar">
-    <div class="tb" id="btnCraft" title="合成">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 20l6-6"/><path d="M14 4l6 6-4 4-6-6z"/><path d="M10 14l-4 4-2-2 4-4"/>
-      </svg>
-    </div>
+    <!-- 顶部图标栏：合成台不再是常驻按钮，必须自己造工作台、对着它右键才能开 -->
+    <div id="topbar">
     <div class="tb" id="btnSkin" title="皮肤">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c.8-4 3.2-6 6.5-6s5.7 2 6.5 6"/>
@@ -634,31 +639,22 @@
 <div class="overlay hide" id="bag">
   <div class="bag-panel">
     <div class="bag-title">背包<span>点一下拿起 · 再点放下 / 交换 · 也可以直接拖</span></div>
-    <div class="bag-tabs">
-      <button class="bag-tab on" data-bagtab="items">物 品</button>
-      <button class="bag-tab" data-bagtab="craft">合 成</button>
-    </div>
-    <div id="bagItems">
-      <div class="bag-sub">护甲（点格子穿/脱，也可拖进去 · 选中护甲按 R 装备）</div>
-      <div class="armor-row" id="armorRow"></div>
-      <div class="bag-sub">存储格（27 格）</div>
-      <div class="bag-grid" id="bagGrid"></div>
-      <div class="bag-sub">快捷栏（点一下拿起 / 放下）</div>
-      <div class="bag-hot" id="bagHot"></div>
-    </div>
-    <div id="bagCraft" class="hide">
-      <div class="bag-sub">合成 · 按原版摆法放入网格</div>
-      <div class="craft-top">
-        <div class="craft-grid" id="bagCraftGrid"></div>
-        <div class="craft-arrow">→</div>
-        <div class="craft-result"><div id="bagCraftOut"></div>成品</div>
+    <!-- 原版布局：左上 2×2 合成格 + 配方，右上竖排护甲四格，下面 27 格储物 + 9 格快捷栏 -->
+    <div class="bag-main">
+      <div class="bag-craft-side">
+        <div class="craft-top">
+          <div class="craft-grid" id="bagCraftGrid"></div>
+          <div class="craft-arrow">→</div>
+          <div class="craft-result"><div id="bagCraftOut"></div><small>成品</small></div>
+        </div>
+        <details class="recipe-book"><summary>配方书（点开查看）</summary><div class="recipe-list" id="bagRecipeList"></div></details>
       </div>
-      <div class="craft-hint">背包是 2×2 合成格：点下面材料栏选物品，再点格子放入；点已放的格子或右键取回。</div>
-      <div class="bag-sub">材料栏（点一下选中）</div>
-      <div class="craft-inv" id="bagCraftInv"></div>
-      <div class="bag-sub">配方书（点一下自动摆好材料，点成品才合成）</div>
-      <div class="recipe-list" id="bagRecipeList"></div>
+      <div class="armor-row" id="armorRow"></div>
     </div>
+    <div class="bag-sub">存储格（27 格）</div>
+    <div class="bag-grid" id="bagGrid"></div>
+    <div class="bag-sub">快捷栏（点一下拿起 / 放下）</div>
+    <div class="bag-hot" id="bagHot"></div>
     <button class="bag-close" id="bagClose">关 闭</button>
   </div>
 </div>
@@ -686,18 +682,19 @@
 <div class="overlay hide" id="craft">
   <div class="panel craft-panel">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <b style="font-size:15px">合成台</b><span style="font-size:11px;color:#8fa4b8">按我的世界的摆法合成</span>
+      <b style="font-size:15px">工作台</b><span style="font-size:11px;color:#8fa4b8">3×3 合成 · 从下面背包拿材料</span>
     </div>
     <div class="craft-top">
       <div class="craft-grid" id="craftGrid"></div>
       <div class="craft-arrow">→</div>
-      <div class="craft-result"><div id="craftOut"></div>成品</div>
+      <div class="craft-result"><div id="craftOut"></div><small>成品</small></div>
     </div>
-    <div class="craft-hint">工作台 3×3：点下面材料栏选物品，再点格子放入；点已放的格子或右键取回。</div>
-    <div class="bag-sub" style="margin-top:8px">材料栏（点一下选中）</div>
-    <div class="craft-inv" id="craftInv"></div>
-    <div class="bag-sub" style="margin-top:8px">配方书（点一下自动摆好材料）</div>
-    <div id="recipeList"></div>
+    <div class="craft-hint">点背包格子拿起材料，再点 3×3 格子放入；点已放格子或右键取回。</div>
+    <div class="bag-sub" style="margin-top:8px">背包 · 存储格</div>
+    <div class="bag-grid" id="craftBagGrid"></div>
+    <div class="bag-sub">快捷栏</div>
+    <div class="bag-hot" id="craftBagHot"></div>
+    <details class="recipe-book"><summary>配方书（忘了摆法时点开）</summary><div id="recipeList"></div></details>
     <button class="bag-close" id="craftClose">关 闭</button>
   </div>
 </div>
@@ -872,7 +869,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261205b"></script>
+<script src="game.js?v=20261205c"></script>
 <script src="sandbox-gate.js?v=20261128"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。
