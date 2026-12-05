@@ -2043,6 +2043,25 @@
     return raycast(aimOrigin(), aimDir(), 6.5);
   }
 
+  // 基岩版隔空桥接：准星指向空气格时，只要这格六邻域有实体方块就能放。
+  // 搭路时眼睛看着前方虚空、脚下是平台，就能直接把方块铺到前方那格，
+  // 不用像 Java 版那样非得低头对准平台的侧面。视线遇到实体方块即停（不穿墙）。
+  function 桥接落点(maxD) {
+    var o = aimOrigin(), d = aimDir();
+    var lim = maxD || 6.5, step = 0.1, t = 0;
+    while (t <= lim) {
+      var x = Math.floor(o.x + d.x * t), y = Math.floor(o.y + d.y * t), z = Math.floor(o.z + d.z * t);
+      var b = getBlock(x, y, z);
+      if (b) return null;                    // 视线撞到方块：交给普通放置逻辑
+      var near = getBlock(x + 1, y, z) || getBlock(x - 1, y, z) ||
+                 getBlock(x, y + 1, z) || getBlock(x, y - 1, z) ||
+                 getBlock(x, y, z + 1) || getBlock(x, y, z - 1);
+      if (near && y >= 0 && y < WH) return { x: x, y: y, z: z };
+      t += step;
+    }
+    return null;
+  }
+
   function mineReset() {
     mineTimer = 0;
     mineKey = '';
@@ -2387,8 +2406,15 @@
     if (ITEMS[slot.id] && ITEMS[slot.id].place) 放哪个 = ITEMS[slot.id].place;
     if (!BLOCKS[放哪个]) { showTip('这个是工具或材料，不能放置'); return false; }
     var hit = currentHit();
-    if (!hit) return false;
-    var tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
+    var tx, ty, tz;
+    if (hit) {
+      tx = hit.x + hit.nx; ty = hit.y + hit.ny; tz = hit.z + hit.nz;
+    } else {
+      // 基岩版隔空桥接：准星指向虚空时，找视线前方「邻着方块」的空气格铺上去，搭路更顺
+      var bp = 桥接落点();
+      if (!bp) return false;
+      tx = bp.x; ty = bp.y; tz = bp.z;
+    }
     if (ty < 0 || ty >= WH) return false;
     if (getBlock(tx, ty, tz)) return false;
     // 不能卡在自己身体里
@@ -6680,7 +6706,7 @@
     closeAll: function () { 关闭面板(); },
     hotbar: function (i) { hotbarIndex = i; renderHotbar(); },
     give: function (id, n) { addItem(id, n || 1); renderHotbar(); },
-    place: function () { placeBlock(); },
+    place: function () { return placeBlock(); },
     // 调试用：把准星指向某格方块的正中心再挖/放，绕开视角瞄准的误差
     aimAt: function (x, y, z) {
       // 调试射线：第一人称下 currentHit 从 camera.position 发出，先把相机同步到玩家眼睛，
@@ -6796,6 +6822,8 @@
         floorHere: floorAt(P.pos.x, P.pos.z, P.pos.y)
       };
     },
+    bridgeTarget: function () { return 桥接落点(); },
+    clearPlaceCd: function () { placeCooldown = 0; },
     bwBreakBed: function (team) {
       // 调试入口：直接把某队床标记为毁并触发判定，绕开 NET.on（自动化进场未真联机）
       BW.beds[team] = false;
