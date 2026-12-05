@@ -785,3 +785,12 @@
 - **教训沉淀**：视觉截图验证光照在夜间（全局调暗 + AO + 纹理噪声）下极不可靠，反复调整相机/场景都难判断；**光照连续性这类问题应直接读烘焙光级做数值断言**，比像素采样可靠得多——已把探针固化进 `__mc` 供以后回归。
 - **版本/验收**：`mc-blocks.png` 与 `game.js` 缓存 `20261205j→k`；`node --check` 通过；线上 `game.js?v=20261205k` MD5 与本地一致（`dae4e05e…`），Pages 生效；本地+线上无 JS 报错。share_world.json / share_bags.json 是联机运行时数据，未纳入提交；仅精确提交 game.js + index.html。
 - **公告未发（外部限制）**：本环境 Supabase 管理员凭据已移除（pat.env 不存在、测试账号 role 已恢复 user），无法以管理员态调 `fs-notify` announce；已在项目留言板如实汇报并标注凭据恢复后需补发。
+
+## 2026-12-05 小小沙盒：木门合成修复 + 起床战争胜负判定/房间重置（commit 213358a / cb579d3）
+
+- **木门合不出来（用户反馈）**：根因是 `GRID_RECIPES` 里门的 `shape:['XX','XX']`（2×2）和工作台配方 `['XX','XX']` 形状完全相同，`gridRecipe` 按数组顺序匹配、工作台在前，导致摆 2×2 木板永远出工作台、门根本合不出来。改成 MC 原版的 `['XX','XX','XX']`（2 列×3 行共 6 木板），既符合原版又和工作台区分开，2×2 网格放不下 3 行正好对应「门必须在工作台合成」。验证：3×3 摆 6 木板→门[29]、真合成拿到门、摆 2×2 仍是工作台[15]、快捷配方门也能合成。
+- **起床战争没有胜利判断和房间重置（用户早提、一直搁置）**：现状只有零星 `bwOut` 判胜、`netSend` 不回环导致本机拆床/淘汰不判胜、无失败结算、无结算面板、无再来一局。补齐：①统一 `bwCheckWin()`——某队「床毁+全队淘汰」即判负、对方胜，`BW.over` 防重复结算，本机拆床/淘汰与远端 bwBed/bwOut 走同一套；②新增结算面板 `#bwResult`（胜/负标题、击杀数、队伍、再来一局/退出按钮）；③`bwRestart(silent)` 房间重置——清状态/复活/发新装备/重建岛屿/传回基地，非 silent 时广播 `bwReset` 全房间同步；④`bwTick` 在 over 后停资源、`die` 复活加 over 保护、`netLeave` 清结算态。队伍整场不变。
+- **验证**：`__mc` 加调试接口 bwState/bwEnterDebug/bwBreakBed/bwOutTeam/bwRestartDebug。单页测胜负两条路径+按钮真实点击全过；双页面连本地中继(ws://127.0.0.1:8080，房间码 BEDWARS)验证分队/拆床同步/胜负同步/重置同步全过，零 pageerror；结算面板截图视觉正常。
+- **教训**：调试进场（未真联机）时 `netBlockChanged` 首行 `if(!NET.on)return` 会让拆床调试失效，调试接口 `bwBreakBed` 改为直接改 beds + 调 bwCheckWin 绕开，产品逻辑不受影响。
+- **版本/验收**：game.js 缓存 `20261205k→l`（贴图内容未改故 mc-blocks 仍 k、mc-items 仍 b）；`node --check` 通过；线上 `game.js?v=20261205l` MD5 与本地一致（`6cda89c1…`）；门合成回归全过。share_world.json 是联机运行时数据未提交，仅精确提交 game.js + index.html。
+- **公告仍未发**：本环境无 Supabase 管理员凭据（pat.env 不存在、测试账号 role 已恢复 user），无法以管理员态调 fs-notify announce；已在项目留言板汇报并标注凭据恢复后需补发。
