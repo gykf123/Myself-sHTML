@@ -527,7 +527,7 @@
     };
     img.src = url;
   }
-  loadMCAtlas('mc-blocks.png?v=20261205h', 'blocks');
+  loadMCAtlas('mc-blocks.png?v=20261205i', 'blocks');
   loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
@@ -918,51 +918,46 @@
     }
   }
 
-  // 天空光：从露天处向下照，遇到实心方块就被挡住；空气里再横向传 3 格、
-  // 每格衰减 3 级，让洞口有一小段渐亮。洞穴深处 sky=0，只有火把能照亮。
+  // 天空光：照 MC 原版做洪泛传播——露天空气格从 15 起，向上下左右六个方向
+  // 逐格传、每格只 -1，能绕拐角、能顺着洞口往下渗，最多 15 格才衰减到 0。
+  // 这样房间从门窗进来的光会铺满全屋，不会几格之内突然黑掉。
   // 整张表在 buildMesh（区块 dirty）时算一次，运行时零成本。
   function buildSkyLight(data) {
     var sky = new Uint8Array(CH * CH * WH);
-    var open = new Uint8Array(CH * CH * WH);
+    var queue = [];
+    var head = 0;
     var x, y, z, idx;
-    // 自上而下：open=1 表示这格空气头顶一路到天空没有遮挡
+    // 种子：头顶一路到天空无遮挡的空气格 = 15
     for (z = 0; z < CH; z++) {
       for (x = 0; x < CH; x++) {
-        var clear = 1;
+        var clear = true;
         for (y = WH - 1; y >= 0; y--) {
           idx = x + z * CH + y * CH * CH;
-          if (data[idx]) clear = 0;
-          else open[idx] = clear;
+          if (data[idx]) { clear = false; continue; }
+          if (clear) { sky[idx] = 15; queue.push(idx); }
         }
       }
     }
-    var DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    // 空气格的横向传播：路径上有墙就断，洞口边缘最多渗 3 格
-    for (y = 0; y < WH; y++) {
-      for (z = 0; z < CH; z++) {
-        for (x = 0; x < CH; x++) {
-          idx = x + z * CH + y * CH * CH;
-          if (data[idx]) continue;
-          var best = open[idx] ? 15 : 0;
-          if (best === 15) { sky[idx] = best; continue; }
-          for (var d = 0; d < 4; d++) {
-            var dx = DIRS[d][0], dz = DIRS[d][1];
-            for (var k = 1; k <= 3; k++) {
-              var nx = x + dx * k, nz = z + dz * k;
-              if (nx < 0 || nx >= CH || nz < 0 || nz >= CH) break;
-              var ni = nx + nz * CH + y * CH * CH;
-              if (data[ni]) break;
-              if (open[ni]) {
-                var lv = 15 - 3 * k;
-                if (lv > best) best = lv;
-              }
-            }
-          }
-          sky[idx] = best;
-        }
+    // BFS：光级每格 -1，六向扩散（含垂直），绕过墙角照进室内/洞穴
+    var DX = [1, -1, 0, 0, 0, 0], DY = [0, 0, 1, -1, 0, 0], DZ = [0, 0, 0, 0, 1, -1];
+    while (head < queue.length) {
+      var cur = queue[head++];
+      var lv = sky[cur] - 1;
+      if (lv <= 0) continue;
+      var cy = (cur / (CH * CH)) | 0;
+      var rem = cur - cy * CH * CH;
+      var cz = (rem / CH) | 0;
+      var cx = rem - cz * CH;
+      for (var d = 0; d < 6; d++) {
+        var nx = cx + DX[d], ny = cy + DY[d], nz = cz + DZ[d];
+        if (nx < 0 || nx >= CH || nz < 0 || nz >= CH || ny < 0 || ny >= WH) continue;
+        var ni = nx + nz * CH + ny * CH * CH;
+        if (data[ni] || sky[ni] >= lv) continue;
+        sky[ni] = lv;
+        queue.push(ni);
       }
     }
-    // 方块表面取相邻空气格中最亮的一份，作为这一格收到的天空光
+    // 方块格本身取 6 邻空气格中最亮的一份，作为「按面取光」失败时的兜底
     for (y = 0; y < WH; y++) {
       for (z = 0; z < CH; z++) {
         for (x = 0; x < CH; x++) {
@@ -971,10 +966,10 @@
           var b = 0, ni2;
           if (y + 1 < WH) { ni2 = idx + CH * CH; if (!data[ni2] && sky[ni2] > b) b = sky[ni2]; }
           if (y > 0) { ni2 = idx - CH * CH; if (!data[ni2] && sky[ni2] > b) b = sky[ni2]; }
-          for (var d2 = 0; d2 < 4; d2++) {
-            var ax = x + DIRS[d2][0], az = z + DIRS[d2][1];
-            if (ax < 0 || ax >= CH || az < 0 || az >= CH) continue;
-            ni2 = ax + az * CH + y * CH * CH;
+          for (var d2 = 0; d2 < 6; d2++) {
+            var ax = x + DX[d2], az = z + DZ[d2], ay = y + DY[d2];
+            if (ax < 0 || ax >= CH || az < 0 || az >= CH || ay < 0 || ay >= WH) continue;
+            ni2 = ax + az * CH + ay * CH * CH;
             if (!data[ni2] && sky[ni2] > b) b = sky[ni2];
           }
           sky[idx] = b;
@@ -1066,7 +1061,7 @@
               var nli = nx + nz * CH + ny * CH * CH;
               if (!data[nli]) faceSky = skyMap[nli];
             }
-            var light = 0.035 + 0.965 * (faceSky / 15);
+            var light = 0.10 + 0.90 * (faceSky / 15);
             if (lightMap) {
               var tl = lightMap[rowBase + x];
               if (tl > 0) {
