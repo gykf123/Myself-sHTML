@@ -52,8 +52,14 @@
     25: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, doorX: true, open: true },
     26: { name: '木门(开)', top: 31, side: 31, bottom: 31, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
     27: { name: '木门(开)', top: 22, side: 22, bottom: 22, color: '#a9763f', hard: 1.5, drop: 29, door: true, open: true },
-    // 火把：75 号方块，木杆顶端一团火。发光靠 buildMesh 里烘焙顶点色，不加实时光源。
-    75: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, light: 14 },
+    // 火把：木杆顶端一团火。发光靠 buildMesh 里烘焙顶点色，不加实时光源。
+    // 75=立在地面；82~85=贴在四面墙（torchDir 是火焰伸出的方向：1=+X 2=-X 3=+Z 4=-Z）。
+    // 贴墙火把的杆底贴着墙、顶端向外斜伸，和原版一致；掉落都还原成物品 58。
+    75: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, torchDir: 0, light: 14 },
+    82: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, torchDir: 1, light: 14 },
+    83: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, torchDir: 2, light: 14 },
+    84: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, torchDir: 3, light: 14 },
+    85: { name: '火把', top: 24, side: 23, bottom: 23, color: '#ffb84d', hard: 0.4, drop: 58, torch: true, torchDir: 4, light: 14 },
     // 彩色羊毛：起床战争基地专用，徒手 0.8 秒一块，拆床不用镐子
     76: { name: '红羊毛', top: 25, side: 25, bottom: 25, color: '#b02e26', hard: 0.8 },
     77: { name: '蓝羊毛', top: 26, side: 26, bottom: 26, color: '#3c44aa', hard: 0.8 },
@@ -527,7 +533,7 @@
     };
     img.src = url;
   }
-  loadMCAtlas('mc-blocks.png?v=20261205i', 'blocks');
+  loadMCAtlas('mc-blocks.png?v=20261205j', 'blocks');
   loadMCAtlas('mc-items.png?v=20261205b', 'items');
 
   /* ===================== 2. 世界数据 ===================== */
@@ -764,6 +770,8 @@
   var AO_SHADE = [0.58, 0.73, 0.88, 1.0];
   // 火把光照半径与强度。烘焙进顶点色后，运行时不逐帧计算，只在建网格/刷怪时按低频调用。
   var TORCH_R = 6;
+  // 火把有五种方块号（站立 + 四面墙），统一用这个判定
+  function 是火把(id) { return !!(BLOCKS[id] && BLOCKS[id].torch); }
   // 全局坐标下的火把亮度 0~14，按距离线性衰减；刷怪的 spawnLight 复用它。
   function 火把亮度(gx, gy, gz) {
     var best = 0;
@@ -774,7 +782,7 @@
         for (var dy = -3; dy <= 4; dy++) {
           var d2 = d2h + dy * dy;
           if (d2 > TORCH_R * TORCH_R) continue;
-          if (getBlock(gx + dx, gy + dy, gz + dz) === 75) {
+          if (是火把(getBlock(gx + dx, gy + dy, gz + dz))) {
             var v = Math.round(14 * (1 - Math.sqrt(d2) / TORCH_R));
             if (v > best) best = v;
           }
@@ -895,23 +903,33 @@
     }
   }
 
-  // 火把：原版是一根 0.16 格宽的细杆，顶端一撮火，不再画成整格方块。
-  // 侧面用 torch_on 提亮的竖条（上火焰下木杆），顶面用原版 fire 动画首帧，
-  // 底面贴地不画。火把自身发光，亮度不受洞穴天空光遮蔽影响。
+  // 火把：一根 0.16 格宽的细杆，顶端一撮火。站立时竖直居中；贴墙时杆底贴墙、
+  // 顶端向外斜伸（原版那样），所以要有「底端中心 / 顶端中心」两组坐标。
+  // 侧面用 torch_on 提亮的竖条，顶面用原版 fire 首帧，底面不画。
   function 火把几何(x, y, z, id, ox, oz, data, tint, P, U, C) {
     var def = BLOCKS[id], du = 1 / ATLAS_N;
-    var W = 0.16, H = 0.78, Y0 = 0.10;
-    var cx = x + (1 - W) / 2, cz = z + (1 - W) / 2;
+    var W = 0.16;
+    var dir = def.torchDir || 0;
+    // bx/bz = 杆底中心，tx/tz = 杆顶中心（相对本格 0~1）
+    var bx = 0.5, bz = 0.5, tx = 0.5, tz = 0.5, Y0 = 0.10, H = 0.78;
+    if (dir === 1) { bx = 0.08; tx = 0.40; Y0 = 0.18; H = 0.70; }      // 墙在 -X，杆向 +X 斜
+    else if (dir === 2) { bx = 0.92; tx = 0.60; Y0 = 0.18; H = 0.70; } // 墙在 +X
+    else if (dir === 3) { bz = 0.08; tz = 0.40; Y0 = 0.18; H = 0.70; } // 墙在 -Z
+    else if (dir === 4) { bz = 0.92; tz = 0.60; Y0 = 0.18; H = 0.70; } // 墙在 +Z
     for (var f = 0; f < 6; f++) {
       var F = FACES[f];
-      if (F.d[1] < 0) continue;                 // 底面贴地，看不见
+      if (F.d[1] < 0) continue;
       var tile = F.d[1] > 0 ? def.top : def.side;
       var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
       var u1 = u0 + du, v1 = v0 + du;
       var s = (F.d[1] > 0 ? 1.25 : 1.0) * tint;
       for (var t = 0; t < 6; t++) {
         var k = TRI[t], vv = F.v[k];
-        P.push(cx + vv[0] * W, y + Y0 + vv[1] * H, cz + vv[2] * W);
+        var vy = vv[1];
+        // vv[1]=0 取杆底中心、=1 取杆顶中心，横向按各自的 0.16 宽度铺开
+        var px = bx + (tx - bx) * vy + (vv[0] - 0.5) * W;
+        var pz = bz + (tz - bz) * vy + (vv[2] - 0.5) * W;
+        P.push(x + px, y + Y0 + vy * H, z + pz);
         U.push(k === 1 || k === 2 ? u1 : u0, k < 2 ? v1 : v0);
         C.push(s, s, s);
       }
@@ -990,7 +1008,7 @@
     for (var ty = 0; ty < WH; ty++) {
       for (var tz = 0; tz < CH; tz++) {
         for (var tx = 0; tx < CH; tx++) {
-          if (data[tx + tz * CH + ty * CH * CH] === 75) torches.push([tx, ty, tz]);
+          if (是火把(data[tx + tz * CH + ty * CH * CH])) torches.push([tx, ty, tz]);
         }
       }
     }
@@ -1415,8 +1433,8 @@
       for (var z = z0; z <= z1; z++) {
         for (var x = x0; x <= x1; x++) {
           var b = getBlock(x, y, z);
-          // 打开的门不挡路：和原版一样能从门洞穿过去
-          if (b && !(BLOCKS[b] && BLOCKS[b].open)) return true;
+          // 打开的门不挡路；火把原版是非固体方块，也不该挡路或托住玩家
+          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch))) return true;
         }
       }
     }
@@ -2364,6 +2382,17 @@
         showTip('床头没地方放了'); return false;
       }
       床头 = { x: hx, y: ty, z: hz };
+    }
+    if (放哪个 === 75) {
+      // 火把：点方块的面决定依附方向。顶面→站立；侧面→贴墙，杆底贴着那面墙。
+      // 底面（天花板）不能放，和原版一样。
+      if (hit.ny > 0) {
+        // 站在地面上，保持 75
+      } else if (hit.nx > 0) { 放哪个 = 82;   // 墙在 -X，杆向 +X 伸
+      } else if (hit.nx < 0) { 放哪个 = 83;   // 墙在 +X
+      } else if (hit.nz > 0) { 放哪个 = 84;   // 墙在 -Z
+      } else if (hit.nz < 0) { 放哪个 = 85;   // 墙在 +Z
+      } else { showTip('天花板不能插火把'); return false; }
     }
     if (放哪个 === 20) {
       // 门：按视角决定门板沿 X 还是 Z，一次放上下两格
@@ -3324,8 +3353,12 @@
     var y = Math.floor(py + 0.02) - 1;
     var x0 = Math.floor(px - HALF + 0.02), x1 = Math.floor(px + HALF - 0.02);
     var z0 = Math.floor(pz - HALF + 0.02), z1 = Math.floor(pz + HALF - 0.02);
-    return getBlock(x0, y, z0) !== 0 || getBlock(x1, y, z0) !== 0 ||
-           getBlock(x0, y, z1) !== 0 || getBlock(x1, y, z1) !== 0;
+    function 托得住(ax, az) {
+      var b = getBlock(ax, y, az);
+      return b && !(BLOCKS[b] && (BLOCKS[b].torch || BLOCKS[b].open));
+    }
+    return 托得住(x0, z0) || 托得住(x1, z0) ||
+           托得住(x0, z1) || 托得住(x1, z1);
   }
 
   // 贴地判定。落地检测每帧有小到 1mm 的浮点抖动，onGround 会闪断，
