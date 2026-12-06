@@ -2163,6 +2163,12 @@
       if (挖掘提示冷却 <= 0) { showTip('这是你自己的床，只有敌人能拆'); 挖掘提示冷却 = 2; }
       return;
     }
+    // BW 商店就是工作台方块，拆了等于白送一个工作台：原版商店也拆不动
+    if (BW.on && hit.id === 15) {
+      mineReset();
+      if (挖掘提示冷却 <= 0) { showTip('商店拆不动，只能拆床'); 挖掘提示冷却 = 2; }
+      return;
+    }
     // 起床战争资源矿（钻石/铁点）不可挖：原版站上去就自动产出，
     // 挖走会让资源点永久消失、对面也拿不到，必须先拦住。
     if (是资源矿(hit.x, hit.y, hit.z)) {
@@ -4081,6 +4087,9 @@
     { out: [28, 1], need: [[22, 3], [16, 2]],          desc: '铁斧：砍原木 1 秒，比徒手 3 秒快 3 倍' }
   ];
 
+  // 起床战争禁用工作台合成：原版 BW 不给玩家凭木板造工作台，
+  // 否则能在虚空里垫脚/无限造「商店」，破坏搭路规则。普通世界不受影响。
+  function 配方禁用(r) { return !!BW.on && !!r && r.out[0] === 15; }
   function recipeReady(r) {
     for (var i = 0; i < r.need.length; i++) if (!hasItem(r.need[i][0], r.need[i][1])) return false;
     return true;
@@ -4088,6 +4097,7 @@
   function craftRecipe(i) {
     var r = RECIPES[i];
     if (!r) return;
+    if (配方禁用(r)) { showTip('起床战争里不能合成工作台'); return; }
     if (!recipeReady(r)) { showTip('材料不够，先去收集吧'); return; }
     for (var j = 0; j < r.need.length; j++) takeItems(r.need[j][0], r.need[j][1]);
     addItem(r.out[0], r.out[1]);
@@ -4101,7 +4111,9 @@
   function renderCraft() {
     var h = '';
     for (var i = 0; i < RECIPES.length; i++) {
-      var r = RECIPES[i], ok = recipeReady(r);
+      var r = RECIPES[i];
+      if (配方禁用(r)) continue;
+      var ok = recipeReady(r);
       var need = r.need.map(function (p) {
         return '<span class="mat' + (hasItem(p[0], p[1]) ? '' : ' lack') + '">' +
           itemName(p[0]) + ' ×' + p[1] + '</span>';
@@ -4309,6 +4321,7 @@
     g = g || craftGrid; cols = cols || 3;
     var r = gridRecipe(g, cols);
     if (!r) { showTip('摆放方式不对，没有可合成的配方'); return false; }
+    if (配方禁用(r)) { showTip('起床战争里不能合成工作台'); return false; }
     for (var i = 0; i < g.length; i++) g[i] = null;   // 材料在放入格子时已从背包扣除
     addItem(r.out[0], r.out[1]);
     saveDirty = true;
@@ -4329,6 +4342,7 @@
       if (GRID_RECIPES[i].out[0] === src.out[0]) { gr = GRID_RECIPES[i]; break; }
     }
     if (!gr) { showTip('这个配方还不能摆进网格'); return; }
+    if (配方禁用(gr)) { showTip('起床战争里不能合成工作台'); return; }
     if (gr.shape && (gr.shape.length > g.length / cols || gr.shape[0].length > cols)) {
       showTip('这个配方要放到工作台的 3×3 网格里'); return;
     }
