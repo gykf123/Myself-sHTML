@@ -24,6 +24,7 @@ import base64
 import json
 import os
 import re
+import struct
 import time
 from urllib.parse import quote
 
@@ -56,6 +57,18 @@ SUPABASE_ANON = os.environ.get("SUPABASE_ANON", "sb_publishable_j4rpi2ejPTMGxo79
         os.path.dirname(os.path.abspath(__file__)), "share_bags.json"),
 }
 永久世界默认种子 = "town"
+
+# ---------- MC Java 服务器转接层 ----------
+# 浏览器不能开裸 TCP，只能 WebSocket。转接层做纯字节搬运：浏览器 WS ↔ Java 服 TCP。
+# MC 协议包（握手/登录/区块/实体…）由浏览器端自己编解码，中继只转字节，不碰内容。
+# 白名单防止中继被当成任意 TCP 代理（SSRF 打内网）。默认放行用户那台 Paper 26.3。
+MC_ALLOW_HOSTS = {x.strip().lower() for x in os.environ.get(
+    "MC_ALLOW_HOSTS", "jint.mcsh.gg,15.204.85.131").split(",") if x.strip()}
+MC_ALLOW_PORTS = {int(x.strip()) for x in os.environ.get(
+    "MC_ALLOW_PORTS", "25565,10335").split(",") if x.strip().isdigit()}
+MC_MAX_SESSION_BYTES = 32 * 1024 * 1024   # 单会话上下行各 32MB 上限，防跑飞
+MC_CONNECT_TIMEOUT = 12                    # 连 Java 服超时秒
+MC_SESSION = {}                            # session key -> 会话状态（计数/限流）
 
 房间码规则 = re.compile(r"^[A-Z0-9]{4,12}$")
 房间表 = {}          # 房间码 -> 房间
@@ -729,6 +742,134 @@ async def ws_handler(request):
     return ws
 
 
+# ---------- MC Java 转接层：WS ↔ TCP 纯字节搬运 ----------
+async def mc_handler(request):
+    """浏览器 WebSocket ↔ Java 服务器 TCP 的透明桥。
+
+    URL: /mc/<key>?host=<host>&port=<port>
+    key 为本会话标识（数字/字母），只用于计数与限流，不涉及房间/存档。
+    进来的二进制帧原样写进 TCP；TCP 读到的数据原样发回二进制帧。
+    """
+    key = re.sub(r"[^A-Za-z0-9_-]", "", request.match_info.get("key", ""))[:64]
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=配置["单条消息字节上限"],
+                               autoping=True)
+    await ws.prepare(request)
+
+    host = request.query.get("host", "").strip().lower()
+    try:
+        port = int(request.query.get("port", ""))
+    except (TypeError, ValueError):
+        port = 0
+
+    # 白名单：只允许预设的 Java 服地址/端口，挡 SSRF
+    if host not in MC_ALLOW_HOSTS or port not in MC_ALLOW_PORTS:
+        await ws.send_json({"t": "mcerr", "msg": "目标地址不在白名单"})
+        await ws.close()
+        return ws
+
+    # 单 IP 并发会话上限，防止一个人开几百条把中继拖垮
+    ip = request.remote or "?"
+    live = [s for s in MC_SESSION.values() if not s["done"] and s["ip"] == ip]
+    if len(live) >= 3:
+        await ws.send_json({"t": "mcerr", "msg": "同时连接的会话太多（上限 3）"})
+        await ws.close()
+        return ws
+
+    st = {"ip": ip, "up": 0, "down": 0, "done": False, "started": time.time()}
+    MC_SESSION[key or ("anon-" + str(id(ws)))] = st
+    reader = writer = None
+    tasks = []
+
+    async def 收浏览器():
+        async for msg in ws:
+            if msg.type == WSMsgType.BINARY:
+                st["up"] += len(msg.data)
+                if st["up"] > MC_MAX_SESSION_BYTES:
+                    await ws.send_json({"t": "mcerr", "msg": "上行流量超限"})
+                    break
+                if writer and not writer.is_closing():
+                    writer.write(msg.data)
+                    await writer.drain()
+            elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE, WSMsgType.CLOSED):
+                break
+
+    async def 收Java服():
+        while True:
+            data = await reader.read(65536)
+            if not data:
+                break
+            st["down"] += len(data)
+            if st["down"] > MC_MAX_SESSION_BYTES:
+                await ws.send_json({"t": "mcerr", "msg": "下行流量超限"})
+                break
+            await ws.send_bytes(data)
+
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=MC_CONNECT_TIMEOUT)
+        await ws.send_json({"t": "mcopen", "host": host, "port": port})
+        tasks = [asyncio.ensure_future(收浏览器()), asyncio.ensure_future(收Java服())]
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in pending:
+            t.cancel()
+    except asyncio.TimeoutError:
+        await ws.send_json({"t": "mcerr", "msg": "连接 Java 服务器超时"})
+    except Exception as e:
+        await ws.send_json({"t": "mcerr", "msg": "连接失败：" + str(e)[:120]})
+    finally:
+        st["done"] = True
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+        if writer and not writer.is_closing():
+            writer.close()
+        await ws.close()
+    return ws
+
+
+async def mcprobe(request):
+    """自检：从中继侧发一个 MC status ping，验证 TCP 出站能不能到 Java 服。"""
+    host = request.query.get("host", "").strip().lower()
+    try:
+        port = int(request.query.get("port", ""))
+    except (TypeError, ValueError):
+        port = 0
+    if host not in MC_ALLOW_HOSTS or port not in MC_ALLOW_PORTS:
+        return web.json_response({"ok": False, "msg": "目标地址不在白名单"}, status=400)
+
+    def vi(n):
+        out = bytearray()
+        while True:
+            b = n & 0x7f
+            n >>= 7
+            out.append(b | (0x80 if n else 0))
+            if not n:
+                return bytes(out)
+
+    def pkt(pid, body):
+        p = vi(pid) + body
+        return vi(len(p)) + p
+
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=MC_CONNECT_TIMEOUT)
+        h = host.encode()
+        # 握手：协议 777（26.3）+ host + port + nextState=1(status)
+        hs = pkt(0, vi(777) + vi(len(h)) + h + struct.pack(">H", port) + b"\x01")
+        writer.write(hs + pkt(0, b""))
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(65536), timeout=MC_CONNECT_TIMEOUT)
+        writer.close()
+        i = data.find(b'{"')
+        if i < 0:
+            return web.json_response({"ok": False, "msg": "没收到 status 响应", "raw": data[:80].hex()})
+        obj = json.loads(data[i:].decode("utf-8", "replace"))
+        return web.json_response({"ok": True, "host": host, "port": port, "status": obj},
+                                 headers={"Access-Control-Allow-Origin": "*"})
+    except Exception as e:
+        return web.json_response({"ok": False, "msg": str(e)[:200]}, status=502)
+
+
 async def healthz(request):
     return web.json_response({
         "ok": True,
@@ -768,6 +909,9 @@ def main():
     app.router.add_get("/", index)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/rooms", rooms)
+    # MC Java 服务器转接层：WS 透明桥 + TCP 出站自检
+    app.router.add_get("/mcprobe", mcprobe)
+    app.router.add_get("/mc/{key}", mc_handler)
     # 兼容 /room/CODE 和 /room/CODE/（Node 版两种都收）
     app.router.add_get("/room/{code}", ws_handler)
     app.router.add_get("/room/{code}/", ws_handler)

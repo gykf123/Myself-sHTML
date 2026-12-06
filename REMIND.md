@@ -859,3 +859,14 @@
 - **用户反馈**：BW 里能拿木板合成工作台，会破坏搭路规则（垫脚/造伪商店）。
 - **修复**：新增 `配方禁用(r)`（BW.on 且产物 id=15），在四处统一拦截：`craftRecipe()` 快捷合成、`gridCraft()` 网格合成、`quickFill()` 配方书填充（必须在扣材料前拦，否则玩家白丢材料）、`renderCraft()` 配方列表过滤。另在 `doMine()` 拦住 BW 里的工作台方块（商店）不可挖，避免直接挖走现成的工作台。
 - **版本/验收**：game.js 缓存 `20261205s→t`；`node --check` 通过；Playwright + xvfb + SwiftShader 端到端 **6/6**：普通世界仍能合成工作台、BW 快捷/网格/配方书三条路全堵、提示正确、零 JS 异常。
+
+## 2026-12-06 小小沙盒：Java 服务器转接层（服务端地基）
+
+- **用户需求**：给一个 Java 服务器网页（jint.mcsh.gg:25565，备用 15.204.85.131:10335），写转接层让小小沙盒能进 Java 服，按钮在主菜单。用户强调「很艰巨」。
+- **版本纠正**：Mojang 2026 改版本号格式，`26.3` = 协议 **777**（不是 1.26.x）。status ping 实测 `Paper 26.3 / protocol 777`。服务器是 MCServerHost 托管、**休眠制**：首次 join 触发唤醒，提示「Your server is starting. Rejoin in about 30 seconds」，30 秒后才真正启动。
+- **架构决策**：浏览器不能开裸 TCP，中继（aiohttp，跑在本 workspace 8080）做 **WS↔TCP 纯字节透传桥**，MC 协议编解码全放浏览器端 JS。中继只搬字节不碰内容。
+- **服务端实现**（`relay-py/main.py`）：新增 `/mcprobe?host=&port=`（自检 TCP 出站，发 status ping 返回 JSON）+ `/mc/<key>?host=&port=`（WS 桥）。安全：主机/端口白名单（env `MC_ALLOW_HOSTS/MC_ALLOW_PORTS`，默认放行 jint.mcsh.gg:25565 / 15.204.85.131:10335）防 SSRF；单 IP 并发 3；单会话上下行各 32MB 上限；12 秒连接超时。
+- **验证**：`py_compile` 通过；本地 8081 实例 mcprobe 返回 Paper 26.3/777，白名单拒绝 127.0.0.1:22；Python websockets 客户端连 `/mc/probe1` 发 status ping 往返成功。
+- **协议探测关键结论（浏览器端要用）**：① Set Compression 阈值 256，**此后客户端发的所有包都必须带压缩 framing**（`[packetLen][uncompressedLen=0][packetId][body]`，uncompressedLen=0 表示不压缩）——之前 login_ack 缺这个前缀导致服务端静默断连，排查最久；② 完整流程：握手(nextState=2)→LoginStart(username+uuid)→收 SetCompression(3)+LoginSuccess(2)→发 login_ack(3,带framing)→配置阶段收 CustomPayload(1)/FeatureFlags(13)/KnownPacks(15)/**RegistryData(7)×约20包共60KB**(方块/物品/实体/维度注册表)/KeepAlive(4)→发 client_information(0)+select_known_packs(7,空列表)+finish_config(3)→play。③ Wiki `Java_Edition_protocol/Packets` 当前就是 26.3/777 的表，但 26.1 minecraft-data 的包 ID 有偏差（如 knownpacks 26.1=14、26.3=15），**以 Wiki 26.3 表为准**。
+- **下一步**：浏览器端协议客户端（解析 NBT registry → 建方块状态表 → 解析区块 → Three.js 渲染）+ 主菜单按钮。这是大头，逐项推进。
+- **公告仍未发**：本环境无 Supabase 管理员凭据；留言板汇报后标注凭据恢复需补发。
