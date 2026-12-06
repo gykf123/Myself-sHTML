@@ -1480,6 +1480,7 @@
     over: false,                  // 对局是否已结算（胜或负），防止重复弹窗/继续发资源
     kills: 0, iron: 0, diamonds: 0, genAt: 0, diamondAt: 0,
     diamondPos: [0, 41, 0],
+    diamondGens: [],  // 所有钻石产出点：{p:[x,y,z], t:计时, period:周期}
     orePos: [],       // 资源点矿石坐标（钻石/铁）：原版不可挖，靠近自动产出
     savedBag: null    // 进竞技场前的背包快照，退出时还原，不把永久世界的装备带进来
   };
@@ -5467,9 +5468,9 @@
     return false;
   }
 
-  // 两队基地岛：标准尺寸 13×13 + 自家颜色羊毛墙 + 床 + 铁点 + 商店。
+  // 两队基地岛：17×17 + 自家颜色羊毛墙 + 床 + 铁点 + 商店。
   function bwBuildBase(cx, cz, block, team) {
-    bwIsland(cx, cz, 6, block, 9);          // 半径 6 → 13×13 方形羊毛岛，石头收边
+    bwIsland(cx, cz, 8, block, 9);          // 半径 8 → 17×17 方形羊毛岛，石头收边
     var toward = cx < 0 ? 1 : -1;           // 门朝场地中间开
     // 床周围三面 2 层羊毛护卫墙，正面留门——标准起床战争的床防布局
     for (var dx = -2; dx <= 2; dx++) {
@@ -5484,34 +5485,43 @@
     setBlock(cx, 41, cz, 16, true);         // 床脚
     setBlock(cx, 41, cz + 1, 19, true);     // 床头
     BW.bedPos[team] = [[cx, 41, cz], [cx, 41, cz + 1]];
-    BW.spawn[team] = [cx + 0.5, 42.2, cz + 3.5];
+    BW.spawn[team] = [cx + 0.5, 42.2, cz + 4.5];
     // 商店（工作台）放在床后，铁点放在朝中场一侧，都和标准图一致
-    setBlock(cx, 41, cz - 4, 15, true);
-    BW.genPos[team] = [cx + 3 * toward, 41, cz];
+    setBlock(cx, 41, cz - 5, 15, true);
+    BW.genPos[team] = [cx + 4 * toward, 41, cz];
     bwOre(BW.genPos[team][0], 41, BW.genPos[team][2], 12);   // 铁点（金矿外观）
   }
 
   // 建竞技场地图（确定性生成，所有客户端各自建同一张图）。
-  // 标准布局：两队基地岛分居东西，中岛钻石点，四角方向各一个资源小岛，
-  // 岛与岛之间是虚空、必须搭路——起床战争的核心节奏。
+  // 标准比例：两队基地分居东西、中心距 64 格；中岛 15×15；四个对角钻石岛
+  // （原版最近的钻石岛离基地约 48 格）；岛间全是虚空，必须搭路。
   function bwBuildArena() {
     P.pos.set(0, 60, 0);
     载入公共世界('BW');   // BEDWARS 模式下 genChunk 产出虚空，不会有树和草
     BW.orePos = [];
+    BW.diamondGens = [];
 
-    bwBuildBase(-20, 0, 76, 0);   // 红队：红羊毛
-    bwBuildBase(20, 0, 77, 1);    // 蓝队：蓝羊毛
-    bwIsland(0, 0, 5, 9, 3);      // 中岛：石砖 11×11
-    bwOre(0, 41, 0, 13);          // 中岛钻石点：3 块矿，不可挖
+    bwBuildBase(-32, 0, 76, 0);   // 红队：红羊毛
+    bwBuildBase(32, 0, 77, 1);    // 蓝队：蓝羊毛
+
+    // 中岛：钻石点 15 秒一颗（原版中岛资源点的最快档）
+    bwIsland(0, 0, 7, 9, 3);
+    bwOre(0, 41, 0, 13);
     bwOre(1, 41, 0, 13);
     bwOre(0, 41, 1, 13);
     BW.diamondPos = [0, 41, 0];
-    bwIsland(0, -16, 4, 7, 9);    // 北资源岛：木板
-    bwIsland(0, 16, 4, 7, 9);     // 南资源岛：木板
-    bwOre(0, 41, -16, 13);        // 外围岛钻石点
-    bwOre(0, 41, 16, 13);
-    BW.spawn[0] = [-20.5, 42.2, 3.5];
-    BW.spawn[1] = [20.5, 42.2, 3.5];
+    BW.diamondGens.push({ p: [0, 41, 0], t: 0, period: 15 });
+
+    // 四个对角钻石岛：每岛 30 秒一颗（原版开局档），矿不可挖、只吐掉落物
+    var isles = [[-22, -22], [22, -22], [-22, 22], [22, 22]];
+    for (var i = 0; i < isles.length; i++) {
+      var ix = isles[i][0], iz = isles[i][1];
+      bwIsland(ix, iz, 5, 7, 9);
+      bwOre(ix, 41, iz, 13);
+      bwOre(ix + 1, 41, iz, 13);
+      bwOre(ix, 41, iz + 1, 13);
+      BW.diamondGens.push({ p: [ix, 41, iz], t: 0, period: 30 });
+    }
   }
 
   // 进入起床战争。队伍按玩家 id 定，整场不变；「再来一局」也沿用原队伍。
@@ -5552,7 +5562,7 @@
     if (badge) badge.textContent = 'BW · 起床战争 · ' + (BW.team ? '蓝队' : '红队');
     bwRenderShop();
     if (!silent) netSend({ t: 'bwReset' });
-    showTip('新的一局：守住床，去中岛挖钻石，搭路拆掉敌方的床！');
+    showTip('新的一局：守住床，去资源点捡铁和钻石，搭路拆掉敌方的床！');
     sfx(660, 0.12, 'triangle', 0.08);
   }
 
@@ -5604,32 +5614,37 @@
     停止操作();
   }
 
-  // 资源点：自家岛每 10 秒 +1 铁；中岛钻石点每 15 秒 +1 钻石。
-  // 两个计时器独立，站哪个点收哪种资源，不用镐子也能发展（挖矿仍可以更快）。
+  // 资源点产出：原版是矿点自己吐掉落物，玩家走过去捡进背包，
+  // 不是「站附近就凭空加计数」。每个点上限 4 个（原版 cap），没人捡也不会无限堆。
+  // 速率按 Hypixel 实测：铁约 1~2 秒一个（我们取 2 秒），钻石点 15 秒一个。
+  function 资源点掉落数(x, y, z) {
+    var n = 0;
+    for (var i = 0; i < loots.length; i++) {
+      var m = loots[i].m.position;
+      var dx = m.x - (x + 0.5), dy = m.y - (y + 0.6), dz = m.z - (z + 0.5);
+      if (dx * dx + dy * dy + dz * dz < 4) n++;
+    }
+    return n;
+  }
   function bwTick(dt) {
     if (!BW.on || BW.eliminated || BW.won || BW.lost || BW.over) return;
     BW.genAt += dt;
-    BW.diamondAt = (BW.diamondAt || 0) + dt;
-    if (BW.genAt >= 10) {
-      BW.genAt = 0;
+    if (BW.genAt >= 2) {
+      BW.genAt -= 2;                       // 累积而不是清零，低帧率不吞时间
       var p = BW.genPos[BW.team];
-      var dx = P.pos.x - p[0], dz = P.pos.z - p[2];
-      if (dx * dx + dz * dz <= 36) {
-        BW.iron++;
-        showTip('铁资源点：铁锭 +1（现有 ' + BW.iron + '）');
-        sfx(520, 0.08, 'sine', 0.05);
-        bwRenderShop();
+      if (p && 资源点掉落数(p[0], p[1], p[2]) < 4) {
+        dropLoot(22, 1, p[0], p[1], p[2]); // 铁锭掉在铁点上，走过去自动捡
       }
     }
-    if (BW.diamondAt >= 15) {
-      BW.diamondAt = 0;
-      var dp = BW.diamondPos || [0, 41, 0];
-      var ddx = P.pos.x - dp[0], ddz = P.pos.z - dp[2];
-      if (ddx * ddx + ddz * ddz <= 49) {
-        BW.diamonds = (BW.diamonds || 0) + 1;
-        showTip('中岛钻石点：钻石 +1（现有 ' + BW.diamonds + '）');
-        sfx(660, 0.1, 'sine', 0.05);
-        bwRenderShop();
+    // 中岛 15 秒、四个对角钻石岛各 30 秒，各自独立计时，都是掉在矿上的掉落物
+    for (var i = 0; i < BW.diamondGens.length; i++) {
+      var g = BW.diamondGens[i];
+      g.t += dt;
+      if (g.t >= g.period) {
+        g.t -= g.period;
+        if (资源点掉落数(g.p[0], g.p[1], g.p[2]) < 4) {
+          dropLoot(23, 1, g.p[0], g.p[1], g.p[2]);
+        }
       }
     }
   }
@@ -5660,19 +5675,30 @@
     bwRenderShop();
   }
 
+  function 背包物品数(id) {
+    var n = 0;
+    for (var i = 0; i < INV_SIZE; i++) if (inv[i] && inv[i].id === id) n += inv[i].n;
+    return n;
+  }
+  function __bwSetMat(id, n) {
+    for (var i = 0; i < INV_SIZE; i++) if (inv[i] && inv[i].id === id) inv[i] = null;
+    if (n > 0) addItem(id, n);
+    renderHotbar(); bwRenderShop();
+    return 背包物品数(id);
+  }
   function bwRenderShop() {
     var el = document.getElementById('bwIron');
-    if (el) el.textContent = BW.iron;
+    if (el) el.textContent = 背包物品数(22);
     var de = document.getElementById('bwDiamond');
-    if (de) de.textContent = BW.diamonds || 0;
+    if (de) de.textContent = 背包物品数(23);
   }
 
   function bwBuy(what) {
-    // 钻石装备：用中岛挖的钻石；其余用铁
+    // 商店花的是从资源点掉落物里捡到的铁锭/钻石，不是凭空加的计数
     if (what === 'sword' || what === 'armor') {
       var dcost = what === 'sword' ? 5 : 8;
-      if ((BW.diamonds || 0) < dcost) { showTip('钻石不够，去中岛钻石点等一会儿'); return; }
-      BW.diamonds -= dcost;
+      if (!hasItem(23, dcost)) { showTip('钻石不够，去中岛钻石点捡掉落物'); return; }
+      takeItems(23, dcost);
       if (what === 'sword') addItem(剑ID.diamond, 1);
       else addItem(护甲ID.diamond.chest, 1);
       bwRenderShop(); renderHotbar();
@@ -5682,8 +5708,8 @@
     }
     var cost = { plank: 8, wool: 8, pick: 24, apple: 12 }[what];
     if (!cost) return;
-    if (BW.iron < cost) { showTip('铁锭不够，去资源点等一会儿'); return; }
-    BW.iron -= cost;
+    if (!hasItem(22, cost)) { showTip('铁锭不够，去自家资源点捡掉落物'); return; }
+    takeItems(22, cost);
     if (what === 'plank') addItem(7, 16);
     else if (what === 'wool') addItem(BW.team ? 77 : 76, 16);
     else if (what === 'pick') addItem(57, 1);
@@ -6864,11 +6890,18 @@
     pvpAttack: function () { attack(true); },
     bw: function () {
       return { on: BW.on, team: BW.team, beds: BW.beds.slice(), alive: BW.alive.slice(),
-        iron: BW.iron, diamonds: BW.diamonds || 0, eliminated: BW.eliminated, won: BW.won,
+        iron: 背包物品数(22), diamonds: 背包物品数(23), eliminated: BW.eliminated, won: BW.won,
         bedPos: BW.bedPos, spawn: BW.spawn, genPos: BW.genPos, diamondPos: BW.diamondPos };
     },
-    bwSetIron: function (n) { BW.iron = n; bwRenderShop(); },
-    bwSetDiamond: function (n) { BW.diamonds = n; bwRenderShop(); },
+    bwSetIron: function (n) { return __bwSetMat(22, n); },
+    bwSetDiamond: function (n) { return __bwSetMat(23, n); },
+    bwTick: function (dt, reset) {
+      if (reset) {
+        BW.genAt = 0;
+        for (var i = 0; i < BW.diamondGens.length; i++) BW.diamondGens[i].t = 0;
+      }
+      bwTick(dt || 0); return loots.map(function (L) { return [L.id, L.n]; });
+    },
     bwShopUI: function () {
       var btn = document.getElementById('btnShop'), el = document.getElementById('bwShop');
       return {
