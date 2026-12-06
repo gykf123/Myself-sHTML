@@ -587,6 +587,13 @@
 
     <!-- 顶部图标栏：合成台不再是常驻按钮，必须自己造工作台、对着它右键才能开 -->
     <div id="topbar">
+    <!-- 起床战争商店：只在 BW 局内显示，手机触屏直接点 -->
+    <div class="tb hide" id="btnShop" title="起床战争商店 (B)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 4h2.2l2 11.2h10.4l2-8.2H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/>
+        <path d="M12 8.2v4.6M9.7 10.5h4.6"/>
+      </svg>
+    </div>
     <div class="tb" id="btnSkin" title="皮肤">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c.8-4 3.2-6 6.5-6s5.7 2 6.5 6"/>
@@ -882,7 +889,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261205q"></script>
+<script src="game.js?v=20261205r"></script>
 <script src="sandbox-gate.js?v=20261205"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

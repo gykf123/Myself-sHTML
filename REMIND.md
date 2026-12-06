@@ -835,3 +835,11 @@
 - **单人结算**：单人局 `alive[1]` 永远 true、正式规则「床毁+全队淘汰」触发不了。新增 `单人局()`（房间只有自己/离线调试），简化为「拆敌床即胜；自己床毁且被淘汰即负」。双人局规则不变。
 - **版本/验收**：game.js 缓存 `20261205p→q`。`node --check` 通过；Playwright + xvfb + SwiftShader 端到端 **15/15**（潜行闪断停住、不潜行掉落对照、站位落点前方同层、视线上扬高度不变、腾空锁支撑层、真放置生效、资源矿登记+挖不动、单人拆敌床胜利、零 JS 异常）。调试探针新增 `setPosYaw/orePos/isOre/setBlockAt/blockAt`。运行时数据 share_world/share_bags 未提交。
 - **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。
+
+## 2026-12-06 小小沙盒：BW 商店手机入口 + 工作台改为商店
+
+- **用户反馈**：手机触屏看不到起床战争商店，基地里的工作台只是普通合成台。
+- **根因**：商店只有键盘 `B` 键入口（`bwOpenShop()`），手机无键盘完全打不开；`placeBlock()` 对所有工作台方块都走 `renderCraft()` 普通合成，BW 局里的「商店方块」因此变成合成台。
+- **修复**：`index.html` 顶栏新增 `#btnShop`（购物车图标，默认 `.hide`），BW 局内显示、退出/普通世界隐藏；点它开关商店。BW 局内对着工作台方块使用改为 `bwOpenShop(true)`（强制打开，避免连点变关闭），普通世界仍走原版合成。`bwOpenShop(forceOpen)` 增加强制打开参数；关闭按钮改成无参调用，避免 MouseEvent 被当成 `forceOpen`。`bwEnter/bwRestart/netLeave` 统一切换按钮显隐。
+- **版本/验收**：game.js 缓存 `20261205q→r`。`node --check` 通过；Playwright + xvfb + SwiftShader 手机竖屏（390×844 + touch）端到端 **11/11**：普通世界按钮隐藏、BW 按钮可见且可触摸、面板开/关、工作台打开商店而非合成、购买扣铁、B 键入口保留、零 JS 异常。新增调试探针 `bwShopUI()`。
+- **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce；留言板汇报后标注凭据恢复需补发。

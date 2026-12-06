@@ -2423,9 +2423,16 @@
     if (placeCooldown > 0) return false;
     // 先看准星是不是指着床：是就睡觉，不看手上拿的是什么
     if (sleepInBed()) return true;
-    // 对着工作台按使用键：打开工作台合成界面（和原版右键工作台一致）
+    // 对着工作台按使用键：BW 局里它是商店；普通世界才是原版合成台
     var wbHit = currentHit();
     if (wbHit && wbHit.id === 15) {
+      if (BW.on) {
+        bwOpenShop(true);
+        placeCooldown = PLACE_COOLDOWN;
+        showTip('起床战争商店：木板 / 羊毛 / 铁镐 / 钻石剑，用铁和钻石购买');
+        sfx(520, 0.06, 'triangle', 0.06);
+        return true;
+      }
       renderCraft(); 显示面板('craft');
       placeCooldown = PLACE_COOLDOWN;
       showTip('工作台：点一下就合成，材料从背包扣');
@@ -5510,6 +5517,7 @@
   // 进入起床战争。队伍按玩家 id 定，整场不变；「再来一局」也沿用原队伍。
   function bwEnter() {
     BW.on = true;
+    bwShopButton(true);
     BW.team = NET.myId % 2;              // 0 红队，1 蓝队
     // 存一份进场前的背包，退出时还原；进场后一律用竞技场专属装备
     BW.savedBag = 背包数据();
@@ -5530,6 +5538,7 @@
     if (res) res.classList.add('hide');
     var shop = document.getElementById('bwShop');
     if (shop) shop.classList.add('hide');
+    bwShopButton(true);
     // 复活状态（上一局可能已阵亡/淘汰）
     dead = false;
     bwKit();
@@ -5633,11 +5642,21 @@
     bwCheckWin();   // 本机淘汰：若床也没了，立即判负并结算
   }
 
-  function bwOpenShop() {
+  // 商店触屏入口：BW 局内显示，退出/普通世界隐藏。手机没键盘也能进商店。
+  function bwShopButton(show) {
+    var b = document.getElementById('btnShop');
+    if (!b) return;
+    if (show === undefined) show = BW.on;
+    b.classList.toggle('hide', !show);
+  }
+
+  // forceOpen=true 用于「对着工作台使用」：无论当前开关状态都打开，避免连点变成关闭。
+  function bwOpenShop(forceOpen) {
     if (!BW.on || BW.eliminated) return;
     var el = document.getElementById('bwShop');
     if (!el) return;
-    el.classList.toggle('hide');
+    if (forceOpen) el.classList.remove('hide');
+    else el.classList.toggle('hide');
     bwRenderShop();
   }
 
@@ -6331,6 +6350,7 @@
       BW.savedBag = null;
     }
     BW.on = false; BW.won = false; BW.lost = false; BW.over = false; BW.eliminated = false;
+    bwShopButton(false);
     var bwRes = document.getElementById('bwResult');
     if (bwRes) bwRes.classList.add('hide');
     NET.uid = ''; NET.verified = false; NET.bagTimer = 0;
@@ -6686,9 +6706,17 @@
     var el = document.getElementById('bwShop');
     if (!el) return;
     var close = document.getElementById('bwShopClose');
-    if (close) close.addEventListener('click', bwOpenShop);
+    if (close) close.addEventListener('click', function () { bwOpenShop(); });
     Array.prototype.forEach.call(el.querySelectorAll('[data-buy]'), function (btn) {
       btn.addEventListener('click', function () { bwBuy(btn.getAttribute('data-buy')); });
+    });
+    // 顶栏触屏入口：BW 局内才显示，点一下开关商店
+    var shopBtn = document.getElementById('btnShop');
+    if (shopBtn) shopBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      input.mine = false; input.jump = false; input.sneak = false; input.run = false;
+      input.mx = 0; input.mz = 0; input.use = false;
+      bwOpenShop();
     });
   })();
 
@@ -6841,6 +6869,13 @@
     },
     bwSetIron: function (n) { BW.iron = n; bwRenderShop(); },
     bwSetDiamond: function (n) { BW.diamonds = n; bwRenderShop(); },
+    bwShopUI: function () {
+      var btn = document.getElementById('btnShop'), el = document.getElementById('bwShop');
+      return {
+        buttonVisible: !!btn && !btn.classList.contains('hide'),
+        panelOpen: !!el && !el.classList.contains('hide')
+      };
+    },
     sel: function () { return inv[hotbarIndex]; },
     look: function (yaw, pitch) { P.yaw = yaw; P.pitch = pitch; clampPitch(); },
     teleport: function (x, y, z) {
