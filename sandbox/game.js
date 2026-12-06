@@ -1480,6 +1480,7 @@
     over: false,                  // 对局是否已结算（胜或负），防止重复弹窗/继续发资源
     kills: 0, iron: 0, diamonds: 0, genAt: 0, diamondAt: 0,
     diamondPos: [0, 41, 0],
+    orePos: [],       // 资源点矿石坐标（钻石/铁）：原版不可挖，靠近自动产出
     savedBag: null    // 进竞技场前的背包快照，退出时还原，不把永久世界的装备带进来
   };
 
@@ -2041,21 +2042,59 @@
     return raycast(aimOrigin(), aimDir(), 6.5);
   }
 
-  // 基岩版隔空桥接：准星指向空气格时，只要这格六邻域有实体方块就能放。
-  // 搭路时眼睛看着前方虚空、脚下是平台，就能直接把方块铺到前方那格，
-  // 不用像 Java 版那样非得低头对准平台的侧面。视线遇到实体方块即停（不穿墙）。
+  // 目标格会不会卡进自己身体（基岩版站位搭桥时也必须排除）
+  function 会挡自己(x, y, z) {
+    var px = P.pos.x, py = P.pos.y, pz = P.pos.z;
+    return x + 1 > px - HALF && x < px + HALF &&
+           y + 1 > py && y < py + PHEIGHT &&
+           z + 1 > pz - HALF && z < pz + HALF;
+  }
+
+  // 基岩版站位搭桥 + 跑跳搭（移植自基岩版 Simple bridging / Telly bridging）。
+  // Wiki 原文的本质：只要玩家「站在一个方块上」，就能把方块放到那个方块的相邻格，
+  // 不需要像 Java 版那样用准星照到实体方块的某一面。
+  // 所以落点 = 玩家脚下那一层 + 水平朝向的相邻格；视线俯仰不再决定高度
+  // （旧实现沿视线步进，准星稍微上扬桥就斜着往上长，跑跳搭腾空还会因为前方无支撑放不出来）。
+  // 腾空时脚下那层就是空中，落点正好能接住自己 —— 这就是跑跳搭的「空中补块」。
   function 桥接落点(maxD) {
-    var o = aimOrigin(), d = aimDir();
-    var lim = maxD || 6.5, step = 0.1, t = 0;
-    while (t <= lim) {
-      var x = Math.floor(o.x + d.x * t), y = Math.floor(o.y + d.y * t), z = Math.floor(o.z + d.z * t);
-      var b = getBlock(x, y, z);
-      if (b) return null;                    // 视线撞到方块：交给普通放置逻辑
+    var px = P.pos.x, py = P.pos.y, pz = P.pos.z;
+    var hx = -Math.sin(P.yaw), hz = -Math.cos(P.yaw);
+    var ax = Math.abs(hx), az = Math.abs(hz);
+    var sx = ax >= az ? (hx > 0 ? 1 : -1) : 0;
+    var sz = ax >= az ? 0 : (hz > 0 ? 1 : -1);
+    var bx = Math.floor(px), bz = Math.floor(pz);
+    // 落点高度锁到「玩家脚下最近的实体方块那一层」，不是玩家当前 y-1。
+    // 跑跳搭腾空后 y 会往上飘，若跟着 y-1 走，桥就斜着往上长、前方也没有支撑；
+    // 锁定支撑层后，铺出去的块永远和脚下的桥/平台同高，接得上、也走得上去。
+    var by = null;
+    for (var dy = 0; dy <= 3; dy++) {
+      var probeY = Math.floor(py + 0.02) - 1 - dy;
+      if (probeY < 0 || probeY >= WH) break;
+      if (getBlock(bx, probeY, bz) || getBlock(bx - sx, probeY, bz - sz) ||
+          getBlock(bx + sx, probeY, bz + sz)) { by = probeY; break; }
+    }
+    if (by === null) by = Math.floor(py + 0.02) - 1;
+    var list = [];
+    var d = aimDir();
+    // 低头看脚下：补正脚下那格（跑跳搭急停 / 原地垫高）
+    if (d.y < -0.45) list.push([bx, by, bz]);
+    // 主方向前方一格、两格：站位搭桥的常规落点
+    list.push([bx + sx, by, bz + sz]);
+    list.push([bx + sx * 2, by, bz + sz * 2]);
+    // 腾空跑跳搭：玩家已飞出平台，前方一格的六邻域可能全是空气。
+    // 基岩版此时允许「只要身后一格同层有方块」就落块，相当于从平台边缘继续往前接。
+    var 身后支撑 = getBlock(bx - sx, by, bz - sz) || getBlock(bx, by, bz);
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i][0], y = list[i][1], z = list[i][2];
+      if (y < 0 || y >= WH) continue;
+      if (getBlock(x, y, z)) continue;
+      if (会挡自己(x, y, z)) continue;
+      // 基岩版仍要求目标格邻着某个实体方块（站立的方块 / 刚铺出的桥），不能凭空造块
       var near = getBlock(x + 1, y, z) || getBlock(x - 1, y, z) ||
                  getBlock(x, y + 1, z) || getBlock(x, y - 1, z) ||
                  getBlock(x, y, z + 1) || getBlock(x, y, z - 1);
-      if (near && y >= 0 && y < WH) return { x: x, y: y, z: z };
-      t += step;
+      if (!near && !身后支撑) continue;
+      return { x: x, y: y, z: z };
     }
     return null;
   }
@@ -2121,6 +2160,13 @@
     if (BW.on && (hit.id === 16 || hit.id === 19) && 是自家床(hit.x, hit.y, hit.z)) {
       mineReset();
       if (挖掘提示冷却 <= 0) { showTip('这是你自己的床，只有敌人能拆'); 挖掘提示冷却 = 2; }
+      return;
+    }
+    // 起床战争资源矿（钻石/铁点）不可挖：原版站上去就自动产出，
+    // 挖走会让资源点永久消失、对面也拿不到，必须先拦住。
+    if (是资源矿(hit.x, hit.y, hit.z)) {
+      mineReset();
+      if (挖掘提示冷却 <= 0) { showTip('资源点矿石挖不动，站在旁边自动获得资源'); 挖掘提示冷却 = 2; }
       return;
     }
     var key = hit.x + ',' + hit.y + ',' + hit.z;
@@ -2404,14 +2450,20 @@
     if (ITEMS[slot.id] && ITEMS[slot.id].place) 放哪个 = ITEMS[slot.id].place;
     if (!BLOCKS[放哪个]) { showTip('这个是工具或材料，不能放置'); return false; }
     var hit = currentHit();
+    var bp = 桥接落点();
     var tx, ty, tz;
-    if (hit) {
+    // 基岩版站位搭桥优先于命中面放置的三种情况：
+    // ①准星打空；②起床战争腾空跑跳搭（准星可能命中远处岛，但仍该铺在脚下前方）；
+    // ③准星低头看着脚下/桥面顶面（普通放置会往桥面上方贴，桥就斜着往上长）。
+    // 其余情况（准星对着墙、对着要放的台面）仍走命中外侧，不影响普通放置手感。
+    var 用站位 = !!bp && (!hit || (BW.on && !P.onGround) ||
+                          (hit.ny > 0 && hit.y <= Math.floor(P.pos.y + 0.02)));
+    if (用站位) {
+      tx = bp.x; ty = bp.y; tz = bp.z;
+    } else if (hit) {
       tx = hit.x + hit.nx; ty = hit.y + hit.ny; tz = hit.z + hit.nz;
     } else {
-      // 基岩版隔空桥接：准星指向虚空时，找视线前方「邻着方块」的空气格铺上去，搭路更顺
-      var bp = 桥接落点();
-      if (!bp) return false;
-      tx = bp.x; ty = bp.y; tz = bp.z;
+      return false;
     }
     if (ty < 0 || ty >= WH) return false;
     if (getBlock(tx, ty, tz)) return false;
@@ -3451,13 +3503,19 @@
            托得住(x0, z1) || 托得住(x1, z1);
   }
 
-  // 贴地判定。落地检测每帧有小到 1mm 的浮点抖动，onGround 会闪断，
-  // 潜行保护如果只看 onGround 就会在闪断的那一帧放行、一步步蹭出边缘。
+  // 潜行防坠落的核心：脚下「薄层」是否真有实体支撑。
+  // 必须和落地判定用同一套 AABB 碰撞，不能用 floorAt 的四角+容差宽松判定——
+  // 否则玩家被允许走到「四角还搭着、AABB 其实已悬空」的位置，下一帧重力就把他拽下去，
+  // 这正是上一版潜行修完仍会掉的原因。薄层高 0.03，只检查脚下那一层，不会被头顶方块误判。
+  function 脚下有支撑(x, z) {
+    if (P.fly) return false;
+    return boxCollides(x, P.pos.y - 0.04, z, HALF, 0.03);
+  }
+
+  // 贴地判定：onGround 会因落地浮点抖动闪断，脚下薄层有支撑时同样算「站着」。
   function standingOnGround() {
     if (P.fly) return false;
-    // onGround 会因落地浮点抖动闪断，脚下 4cm 内有方块时同样算「站着」。
-    // 注意这里不能取反：playerCollides(脚下) = true 才表示脚下有支撑。
-    return P.onGround || playerCollides(P.pos.x, P.pos.y - 0.04, P.pos.z);
+    return P.onGround || 脚下有支撑(P.pos.x, P.pos.z);
   }
 
   var eyeNow = EYE;
@@ -3516,12 +3574,13 @@
       moveAxisY(P.vel.y * dt);
     } else {
       var dx = P.vel.x * dt, dz = P.vel.z * dt;
-      // 潜行防坠落：分轴判断，哪个方向会踩空就掐掉哪个方向，斜着走仍可沿边缘滑
+      // 潜行防坠落：分轴判断，哪个方向会踩空就掐掉哪个方向，斜着走仍可沿边缘滑。
+      // 支撑判定用 脚下有支撑()（和落地一致的 AABB 薄层碰撞），不再用宽松的 floorAt 四角。
       if (sneaking && (dx || dz) && stickLen > 0.1 && standingOnGround()) {
-        if (!floorAt(P.pos.x + dx, P.pos.z + dz, P.pos.y)) {
-          if (dx && !floorAt(P.pos.x + dx, P.pos.z, P.pos.y)) dx = 0;
-          if (dz && !floorAt(P.pos.x, P.pos.z + dz, P.pos.y)) dz = 0;
-          if (!floorAt(P.pos.x + dx, P.pos.z + dz, P.pos.y)) { dx = 0; dz = 0; }
+        if (!脚下有支撑(P.pos.x + dx, P.pos.z + dz)) {
+          if (dx && !脚下有支撑(P.pos.x + dx, P.pos.z)) dx = 0;
+          if (dz && !脚下有支撑(P.pos.x, P.pos.z + dz)) dz = 0;
+          if (!脚下有支撑(P.pos.x + dx, P.pos.z + dz)) { dx = 0; dz = 0; }
           if (!dx && !dz) { P.vel.x = 0; P.vel.z = 0; }
         }
       }
@@ -5375,65 +5434,77 @@
 
   /* 起床战争：固定竞技场，两队基地 + 床。地图是确定性生成的，所有客户端各自建同一张图，
      玩家改的方块走原有 blk 同步；服务端不用为每个房间存一份地图。 */
-  // 造一座圆形浮岛：y=40 是岛面（站上去在 41），边缘自然收口。岛外是虚空。
+  // 造一座浮岛：y=40 是岛面（站上去在 41），下面两层托底，岛外是虚空。
+  // 方形比原来的圆形更接近起床战争地图（基地/中岛都是规整平台，方便搭路对线）。
   function bwIsland(cx, cz, r, surface, edge) {
     for (var dx = -r; dx <= r; dx++) {
       for (var dz = -r; dz <= r; dz++) {
-        var d2 = dx * dx + dz * dz;
-        if (d2 > r * r) continue;
-        // 岛面 + 下面两层，边缘用石砖收口，中间是主材质
-        var edgeRing = d2 > (r - 1.2) * (r - 1.2);
+        var edgeRing = Math.abs(dx) === r || Math.abs(dz) === r;
         setBlock(cx + dx, 40, cz + dz, edgeRing ? edge : surface, true);
         setBlock(cx + dx, 39, cz + dz, 9, true);
         setBlock(cx + dx, 38, cz + dz, 9, true);
       }
     }
   }
+  // 资源点矿石登记：原版起床战争的钻石/铁点不可挖，靠近自动产出。
+  function bwOre(x, y, z, id) {
+    setBlock(x, y, z, id, true);
+    BW.orePos.push([x, y, z]);
+  }
+  function 是资源矿(x, y, z) {
+    if (!BW.on) return false;
+    for (var i = 0; i < BW.orePos.length; i++) {
+      var p = BW.orePos[i];
+      if (p[0] === x && p[1] === y && p[2] === z) return true;
+    }
+    return false;
+  }
 
-  // 两队基地岛：小平台 + 自家颜色羊毛墙 + 床。墙徒手 0.8 秒一块，拆床不费劲。
+  // 两队基地岛：标准尺寸 13×13 + 自家颜色羊毛墙 + 床 + 铁点 + 商店。
   function bwBuildBase(cx, cz, block, team) {
-    bwIsland(cx, cz, 6, block, 9);          // 半径 6 的羊毛岛，石头收边
+    bwIsland(cx, cz, 6, block, 9);          // 半径 6 → 13×13 方形羊毛岛，石头收边
     var toward = cx < 0 ? 1 : -1;           // 门朝场地中间开
+    // 床周围三面 2 层羊毛护卫墙，正面留门——标准起床战争的床防布局
     for (var dx = -2; dx <= 2; dx++) {
       for (var dz = -2; dz <= 2; dz++) {
         if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
         var doorway = (dx === 2 * toward && dz === 0);
-        for (var y = 41; y <= 43; y++) {
-          setBlock(cx + dx, y, cz + dz, (doorway && y < 43) ? 0 : block, true);
+        for (var y = 41; y <= 42; y++) {
+          setBlock(cx + dx, y, cz + dz, (doorway && y < 42) ? 0 : block, true);
         }
       }
     }
     setBlock(cx, 41, cz, 16, true);         // 床脚
     setBlock(cx, 41, cz + 1, 19, true);     // 床头
     BW.bedPos[team] = [[cx, 41, cz], [cx, 41, cz + 1]];
-    BW.spawn[team] = [cx + 0.5, 42.2, cz + 2.5];
-    // 基地里的商店（工作台）和资源点标记（金矿石）
-    setBlock(cx, 41, cz + 4, 15, true);
-    BW.genPos[team] = [cx + 2 * toward, 41, cz];
-    setBlock(BW.genPos[team][0], 41, BW.genPos[team][2], 12, true);
+    BW.spawn[team] = [cx + 0.5, 42.2, cz + 3.5];
+    // 商店（工作台）放在床后，铁点放在朝中场一侧，都和标准图一致
+    setBlock(cx, 41, cz - 4, 15, true);
+    BW.genPos[team] = [cx + 3 * toward, 41, cz];
+    bwOre(BW.genPos[team][0], 41, BW.genPos[team][2], 12);   // 铁点（金矿外观）
   }
 
-  // 建竞技场地图（确定性生成，所有客户端各自建同一张图）。进场和「再来一局」都走这里：
-  // 先把所有方块改动清掉、重新生成虚空基底，再摆两队基地岛 + 中岛 + 南北资源岛。
+  // 建竞技场地图（确定性生成，所有客户端各自建同一张图）。
+  // 标准布局：两队基地岛分居东西，中岛钻石点，四角方向各一个资源小岛，
+  // 岛与岛之间是虚空、必须搭路——起床战争的核心节奏。
   function bwBuildArena() {
     P.pos.set(0, 60, 0);
     载入公共世界('BW');   // BEDWARS 模式下 genChunk 产出虚空，不会有树和草
+    BW.orePos = [];
 
-    // 竞技场布局：两队基地岛分居东西，中间一座钻石岛，南北各一个资源小岛。
-    // 岛与岛之间是虚空，必须搭路过去——这就是起床战争的核心节奏。
     bwBuildBase(-20, 0, 76, 0);   // 红队：红羊毛
     bwBuildBase(20, 0, 77, 1);    // 蓝队：蓝羊毛
-    bwIsland(0, 0, 6, 9, 3);      // 中岛：石砖，放钻石矿
-    setBlock(0, 41, 0, 13, true);
-    setBlock(1, 41, 0, 13, true);
-    setBlock(0, 41, 1, 13, true);
-    BW.diamondPos = [0, 41, 0];   // 中岛钻石点
-    bwIsland(0, -15, 4, 7, 9);    // 北资源岛：木板
-    bwIsland(0, 15, 4, 7, 9);     // 南资源岛：木板
-    setBlock(0, 41, -15, 13, true);
-    setBlock(0, 41, 15, 13, true);
-    BW.spawn[0] = [-20.5, 42.2, 2.5];
-    BW.spawn[1] = [20.5, 42.2, 2.5];
+    bwIsland(0, 0, 5, 9, 3);      // 中岛：石砖 11×11
+    bwOre(0, 41, 0, 13);          // 中岛钻石点：3 块矿，不可挖
+    bwOre(1, 41, 0, 13);
+    bwOre(0, 41, 1, 13);
+    BW.diamondPos = [0, 41, 0];
+    bwIsland(0, -16, 4, 7, 9);    // 北资源岛：木板
+    bwIsland(0, 16, 4, 7, 9);     // 南资源岛：木板
+    bwOre(0, 41, -16, 13);        // 外围岛钻石点
+    bwOre(0, 41, 16, 13);
+    BW.spawn[0] = [-20.5, 42.2, 3.5];
+    BW.spawn[1] = [20.5, 42.2, 3.5];
   }
 
   // 进入起床战争。队伍按玩家 id 定，整场不变；「再来一局」也沿用原队伍。
@@ -5476,6 +5547,15 @@
     sfx(660, 0.12, 'triangle', 0.08);
   }
 
+  // 单人局（房间只有自己）：没有对手，正式规则「床毁+全队淘汰」永远触发不了。
+  // 练习局按简化规则结算：拆掉敌床即胜；自己床被毁且自己出局即负。
+  function 单人局() {
+    if (!BW.on) return false;
+    if (!NET.on) return true;                       // 本地调试/离线进场
+    for (var k in NET.peers) return false;          // 房间还有别人，走正式规则
+    return true;
+  }
+
   // 胜负判定：某队「床被毁 + 全队淘汰（alive=false）」即判负，对方胜。
   // 本机拆床/淘汰、以及收到远端的 bwBed/bwOut 都调用；BW.over 保证只结算一次。
   function bwCheckWin() {
@@ -5483,6 +5563,12 @@
     var enemy = BW.team ? 0 : 1;
     var enemyDown = !BW.beds[enemy] && !BW.alive[enemy];
     var selfDown = !BW.beds[BW.team] && !BW.alive[BW.team];
+    if (单人局()) {
+      // 练习局：单人没有队友，alive 塌缩成「自己是否已淘汰」；
+      // 拆掉敌床就算赢（不要求对面有人被淘汰），自己的床没了再摔死就算输。
+      enemyDown = !BW.beds[enemy];
+      selfDown = !BW.beds[BW.team] && BW.eliminated;
+    }
     if (!enemyDown && !selfDown) return;
     BW.over = true;
     BW.won = enemyDown && !selfDown;
@@ -6838,6 +6924,18 @@
     },
     bridgeTarget: function () { return 桥接落点(); },
     clearPlaceCd: function () { placeCooldown = 0; },
+    // 调试：精确摆玩家位置/朝向（站位搭桥验证用），以及读资源矿、设测试方块
+    setPosYaw: function (x, y, z, yaw, pitch) {
+      P.pos.set(x, y, z); P.vel.set(0, 0, 0);
+      if (yaw !== undefined) P.yaw = yaw;
+      if (pitch !== undefined) P.pitch = pitch;
+      camera.position.set(x, y + eyeNow, z);
+      return { pos: [x, y, z], yaw: P.yaw, pitch: P.pitch };
+    },
+    orePos: function () { return BW.orePos.slice(); },
+    isOre: function (x, y, z) { return 是资源矿(x, y, z); },
+    setBlockAt: function (x, y, z, id) { setBlock(x, y, z, id, true); return getBlock(x, y, z); },
+    blockAt: function (x, y, z) { return getBlock(x, y, z); },
     bwBreakBed: function (team) {
       // 调试入口：直接把某队床标记为毁并触发判定，绕开 NET.on（自动化进场未真联机）
       BW.beds[team] = false;
