@@ -596,10 +596,11 @@ async function bindMc() {
   const nameEl = $('#mcName'), uuidEl = $('#mcUuid'), btn = $('#mcBind');
   const mc_name = nameEl ? nameEl.value.trim() : '';
   const mc_uuid = uuidEl ? uuidEl.value.trim() : '';
-  // 后端 mc-api/bind 要求 mc_uuid 与 mc_name 两项都必填，缺一即被拒。
-  if (!mc_name || !mc_uuid) { showToast('MC 游戏名和 UUID 都要填写'); return; }
+  // 游戏名必填；UUID 选填——后端支持只凭游戏名绑定（会自行解析 UUID）。
+  // 若后端仍要求 UUID，会返回明确错误，前端如实展示。
+  if (!mc_name) { showToast('请填写 MC 游戏名'); return; }
   if (!/^[A-Za-z0-9_]{1,32}$/.test(mc_name)) { showToast('游戏名只能含字母、数字、下划线，最长 32 位'); return; }
-  if (!/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(mc_uuid)) {
+  if (mc_uuid && !/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(mc_uuid)) {
     showToast('UUID 格式不正确（应为 32 位十六进制，可带连字符）'); return;
   }
   if (btn) { btn.disabled = true; btn.textContent = '绑定中…'; }
@@ -739,7 +740,7 @@ function renderBindCard(row) {
       '</div>' +
       '<div class="bind-edit mc-edit">' +
         '<input id="mcName" class="bind-input" type="text" maxlength="32" placeholder="MC 游戏名" autocomplete="off" />' +
-        '<input id="mcUuid" class="bind-input mc-uuid" type="text" maxlength="36" placeholder="MC UUID（必填）" autocomplete="off" />' +
+        '<input id="mcUuid" class="bind-input mc-uuid" type="text" maxlength="36" placeholder="MC UUID（选填）" autocomplete="off" />' +
         '<button class="act-btn small primary" id="mcBind" type="button">绑定</button>' +
         '<button class="act-btn small ghost" id="mcQuery" type="button" hidden>查背包皮肤</button>' +
         '<button class="act-btn small danger" id="mcUnbind" type="button" hidden>解绑</button>' +
@@ -766,7 +767,7 @@ function renderBindCard(row) {
 
   box.innerHTML =
     '<div class="bind-list">' + ghRow + qqRow + mcRow + mailRow + '</div>' +
-    '<p class="bind-tip">QQ 绑定流程：填好 QQ 号保存 → 点「生成 QQ 绑定码」→ 把 8 位码发给 QQ 机器人（/绑定 &lt;绑定码&gt;），两边号码一致即绑定成功。GitHub 关联使用官方 OAuth 授权，本站只读取你的公开资料（ID / 登录名 / 头像），不会获取任何仓库权限；<b>关联后即可在登录页点「通过 GitHub 登录」一键进入</b>。Minecraft 角色绑定后，游戏内背包 / 皮肤即与本站账号关联，可在服务器查询；UUID 可从游戏内取得，游戏名用于展示。一个账号最多绑定 5 个邮箱，每条都可单独订阅或退订项目公告；邮箱不会出现在任何公开页面。</p>';
+    '<p class="bind-tip">QQ 绑定流程：填好 QQ 号保存 → 点「生成 QQ 绑定码」→ 把 8 位码发给 QQ 机器人（/绑定 &lt;绑定码&gt;），两边号码一致即绑定成功。GitHub 关联使用官方 OAuth 授权，本站只读取你的公开资料（ID / 登录名 / 头像），不会获取任何仓库权限；<b>关联后即可在登录页点「通过 GitHub 登录」一键进入</b>。Minecraft 角色只需填游戏名即可绑定（UUID 选填，服务端会自动解析），绑定后游戏内背包 / 皮肤即与本站账号关联，可在服务器查询。一个账号最多绑定 5 个邮箱，每条都可单独订阅或退订项目公告；邮箱不会出现在任何公开页面。</p>';
 
   const ghLink = $('#ghLink');
   if (ghLink) ghLink.addEventListener('click', linkGithub);
