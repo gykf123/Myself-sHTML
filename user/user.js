@@ -24,6 +24,10 @@ const AUTH_KEY = 'fe_token';
 // 部署 OAuth App 后把 Client ID 填到这里；留空时「关联 GitHub」按钮呈未配置态。
 const GH_CLIENT_ID = 'Ov23liK00mp7JPFFJ8PX';
 
+// MC 服务器角色绑定：另端基于同一 Supabase 项目部署的 Edge Function mc-api。
+// 鉴权直接用主站 fe_token（同一 JWT_SECRET），无需用户手动粘贴 JWT。
+const MC_API_BASE = FUNCTIONS_BASE + '/mc-api';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 
 function getToken() { try { return localStorage.getItem(AUTH_KEY) || ''; } catch (e) { return ''; } }
@@ -514,10 +518,162 @@ async function loadAccountDetail(uid) {
   renderBindCard(row);
 }
 
-/* ---------- 账号绑定卡（GitHub + QQ，两区解耦） ---------- */
+/* ---------- MC 服务器角色绑定（Edge Function mc-api） ----------
+   接口：POST {MC_API_BASE}/{me|bind|query|unbind}，鉴权用主站 fe_token。
+   - me      查当前账号绑定的 MC 角色 → success / binding:{mc_uuid,mc_name} 或 bound:false
+   - bind    body:{mc_uuid,mc_name} 绑定
+   - unbind  解绑
+   - query   body:{mc_uuid?} 查背包/皮肤/位置/游戏模式（只读展示）
+   mc-api 由另端部署、不在本仓库，响应做容错解析，字段缺失也能安全降级。 */
+async function mcApiCall(action, extra) {
+  const token = getToken();
+  if (!token) return { ok: false, status: 401, data: { error: '请先登录' } };
+  let res;
+  try {
+    res = await fetch(MC_API_BASE + '/' + action, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': ANON_KEY,
+        'Authorization': 'Bearer ' + token
+      },
+      body: JSON.stringify(extra || {})
+    });
+  } catch (e) {
+    return { ok: false, status: 0, data: { error: '网络请求失败' } };
+  }
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data: data || {} };
+}
+
+/* 从 mc-api 响应里取绑定信息，兼容多种字段形态 */
+function mcBindingOf(data) {
+  if (!data || typeof data !== 'object') return null;
+  const b = data.binding || (data.mc_uuid || data.mc_name ? data : null);
+  if (!b) return null;
+  const uuid = b.mc_uuid || b.uuid || '';
+  const name = b.mc_name || b.name || '';
+  if (!uuid && !name) return null;
+  return { uuid: String(uuid), name: String(name) };
+}
+
+/* 加载 MC 绑定状态，渲染到绑定卡的 MC 行 */
+async function loadMcBinding() {
+  const state = $('#mcState'), nameEl = $('#mcName'), uuidEl = $('#mcUuid');
+  const unbindBtn = $('#mcUnbind'), queryBtn = $('#mcQuery');
+  if (!state) return;
+  const { ok, status, data } = await mcApiCall('me');
+  const b = mcBindingOf(data);
+
+  if (ok && b) {
+    state.textContent = '已绑定 ' + (b.name || b.uuid) + (b.uuid && b.name ? ' (' + b.uuid + ')' : '');
+    state.classList.remove('dim');
+    if (nameEl) nameEl.value = b.name || '';
+    if (uuidEl) uuidEl.value = b.uuid || '';
+    if (unbindBtn) unbindBtn.hidden = false;
+    if (queryBtn) queryBtn.hidden = false;
+  } else if (status === 401) {
+    state.textContent = '登录已失效，请重新登录';
+    state.classList.add('dim');
+  } else if (ok && (data.bound === false || data.success === false && !data.error)) {
+    state.textContent = '未绑定 MC 角色';
+    state.classList.add('dim');
+    if (unbindBtn) unbindBtn.hidden = true;
+    if (queryBtn) queryBtn.hidden = true;
+  } else {
+    // 函数未部署 / 暂时不可用：行内说明，不阻塞其他绑定项
+    state.textContent = '查询暂不可用' + (data && data.error ? '（' + data.error + '）' : '');
+    state.classList.add('dim');
+  }
+}
+
+/* 绑定 / 更换 MC 角色 */
+async function bindMc() {
+  const nameEl = $('#mcName'), uuidEl = $('#mcUuid'), btn = $('#mcBind');
+  const mc_name = nameEl ? nameEl.value.trim() : '';
+  const mc_uuid = uuidEl ? uuidEl.value.trim() : '';
+  if (!mc_name && !mc_uuid) { showToast('请填写 MC 游戏名或 UUID'); return; }
+  if (mc_name && !/^[A-Za-z0-9_]{1,32}$/.test(mc_name)) { showToast('游戏名只能含字母、数字、下划线，最长 32 位'); return; }
+  if (mc_uuid && !/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(mc_uuid)) {
+    showToast('UUID 格式不正确（应为 32 位十六进制，可带连字符）'); return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '绑定中…'; }
+  const { ok, data } = await mcApiCall('bind', { mc_uuid: mc_uuid, mc_name: mc_name });
+  if (ok && (data.success !== false)) {
+    showToast('MC 角色已绑定');
+    await loadMcBinding();
+  } else {
+    showToast((data && data.error) || '绑定失败，请稍后重试');
+    if (btn) { btn.disabled = false; btn.textContent = '绑定'; }
+  }
+}
+
+/* 解绑 MC 角色 */
+function unbindMc() {
+  const btn = $('#mcUnbind');
+  if (btn) { btn.disabled = true; btn.textContent = '解绑中…'; }
+  (async () => {
+    const { ok, data } = await mcApiCall('unbind');
+    if (ok && data.success !== false) {
+      showToast('已解绑 MC 角色');
+      await loadMcBinding();
+    } else {
+      showToast((data && data.error) || '解绑失败，请稍后重试');
+      if (btn) { btn.disabled = false; btn.textContent = '解绑'; }
+    }
+  })();
+}
+
+/* 查询 MC 背包 / 皮肤 / 位置：只读展示，不修改任何数据 */
+async function queryMc() {
+  const btn = $('#mcQuery');
+  if (btn) { btn.disabled = true; btn.textContent = '查询中…'; }
+  try {
+    const { ok, status, data } = await mcApiCall('query');
+    if (!ok) { showToast((data && data.error) || '查询失败，请确认已绑定 MC 角色'); return; }
+    openMcResultModal(data);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '查背包皮肤'; }
+  }
+}
+
+/* 查询结果弹窗（复用 qq-modal 皮肤） */
+function openMcResultModal(data) {
+  const old = document.getElementById('mcResultModal');
+  if (old) old.remove();
+  const b = mcBindingOf(data) || {};
+  const inv = Array.isArray(data.inventory) ? data.inventory : [];
+  const invHtml = inv.length
+    ? inv.map(i => '<span class="mc-slot">[槽 ' + escapeHtml(String(i.slot)) + '] ' + escapeHtml(String(i.id)) + ' ×' + escapeHtml(String(i.count)) + '</span>').join('')
+    : '<span class="mc-slot">（空背包或未同步）</span>';
+  const pos = data.position ? JSON.stringify(data.position) : '—';
+  const wrap = document.createElement('div');
+  wrap.className = 'qq-modal-mask';
+  wrap.id = 'mcResultModal';
+  wrap.innerHTML =
+    '<div class="qq-modal mc-modal" role="dialog" aria-modal="true" aria-label="MC 角色数据">' +
+      '<h3>MC 角色数据</h3>' +
+      '<p class="mc-meta">角色：<b>' + escapeHtml(b.name || b.uuid || '—') + '</b>' +
+        (b.uuid ? ' · ' + escapeHtml(b.uuid) : '') + '</p>' +
+      '<p class="mc-meta">模式：' + escapeHtml(String(data.gamemode || '—')) +
+        ' · 位置：' + escapeHtml(pos) + '</p>' +
+      '<p class="mc-meta">皮肤：' + (data.skin ? '已缓存' : '未缓存') +
+        ' · 同步：' + escapeHtml(String(data.synced_at || '—')) + '</p>' +
+      '<div class="mc-inv">' + invHtml + '</div>' +
+      '<div class="qq-modal-actions">' +
+        '<button class="act-btn small" id="mcResultClose" type="button">关闭</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(wrap);
+  $('#mcResultClose').addEventListener('click', () => wrap.remove());
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+}
+
+/* ---------- 账号绑定卡（GitHub + QQ + MC + 邮箱，多区解耦） ---------- */
 /* 说明：GitHub 关联依赖 Edge Function account（含 secret 交换）；QQ 绑定不依赖它——
    QQ 号保存走 PATCH REST（RLS 兜底只能改自己行），绑定码走 qq-bind 函数（已部署）。
-   所以 account 未上线时，QQ 区照常可用，只有 GitHub 区显示暂不可用。 */
+   MC 角色绑定走 mc-api（另端部署，鉴权用 fe_token）。
+   所以 account 未上线时，QQ / MC 区照常可用，只有 GitHub 区显示暂不可用。 */
 function renderBindCard(row) {
   const card = $('#bindCard'), box = $('#bindBox');
   if (!card || !box) return;
@@ -569,7 +725,23 @@ function renderBindCard(row) {
       '</div>' +
     '</div>';
 
-  /* 邮箱 / 公告订阅：一个账号可绑多个邮箱，逐条独立订阅 / 退订 / 解绑。
+  /* Minecraft 服务器角色：绑定到本站账号，供 FKD 服务器查询背包与皮肤 */
+  const mcRow =
+    '<div class="bind-row bind-mc">' +
+      '<div class="bind-info">' +
+        '<span class="bind-avatar bind-avatar-fallback" aria-hidden="true">MC</span>' +
+        '<div class="bind-text"><b>Minecraft 角色</b><span class="dim" id="mcState">加载中…</span></div>' +
+      '</div>' +
+      '<div class="bind-edit mc-edit">' +
+        '<input id="mcName" class="bind-input" type="text" maxlength="32" placeholder="MC 游戏名" autocomplete="off" />' +
+        '<input id="mcUuid" class="bind-input" type="text" maxlength="36" placeholder="MC UUID（可选）" autocomplete="off" />' +
+        '<button class="act-btn small primary" id="mcBind" type="button">绑定</button>' +
+        '<button class="act-btn small ghost" id="mcQuery" type="button" hidden>查背包皮肤</button>' +
+        '<button class="act-btn small danger" id="mcUnbind" type="button" hidden>解绑</button>' +
+      '</div>' +
+    '</div>';
+
+  /* 邮箱 / 公告订阅：一个账号可绑多条，逐条独立订阅 / 退订 / 解绑。
      与项目公告共用 fs_email_subscriptions 一张表；邮件通道未配置时仍可登记，
      只是不发信也不发验证码（如实提示，不假装已送达）。 */
   const mailRow =
@@ -588,8 +760,8 @@ function renderBindCard(row) {
     '</div>';
 
   box.innerHTML =
-    '<div class="bind-list">' + ghRow + qqRow + mailRow + '</div>' +
-    '<p class="bind-tip">QQ 绑定流程：填好 QQ 号保存 → 点「生成 QQ 绑定码」→ 把 8 位码发给 QQ 机器人（/绑定 &lt;绑定码&gt;），两边号码一致即绑定成功。GitHub 关联使用官方 OAuth 授权，本站只读取你的公开资料（ID / 登录名 / 头像），不会获取任何仓库权限；<b>关联后即可在登录页点「通过 GitHub 登录」一键进入</b>。一个账号最多绑定 5 个邮箱，每条都可单独订阅或退订项目公告；邮箱不会出现在任何公开页面。</p>';
+    '<div class="bind-list">' + ghRow + qqRow + mcRow + mailRow + '</div>' +
+    '<p class="bind-tip">QQ 绑定流程：填好 QQ 号保存 → 点「生成 QQ 绑定码」→ 把 8 位码发给 QQ 机器人（/绑定 &lt;绑定码&gt;），两边号码一致即绑定成功。GitHub 关联使用官方 OAuth 授权，本站只读取你的公开资料（ID / 登录名 / 头像），不会获取任何仓库权限；<b>关联后即可在登录页点「通过 GitHub 登录」一键进入</b>。Minecraft 角色绑定后，游戏内背包 / 皮肤即与本站账号关联，可在服务器查询；UUID 可从游戏内取得，游戏名用于展示。一个账号最多绑定 5 个邮箱，每条都可单独订阅或退订项目公告；邮箱不会出现在任何公开页面。</p>';
 
   const ghLink = $('#ghLink');
   if (ghLink) ghLink.addEventListener('click', linkGithub);
@@ -616,6 +788,15 @@ function renderBindCard(row) {
   // 生成绑定码：qq-bind 函数 action=create
   const qqCodeBtn = $('#qqCodeBtn');
   if (qqCodeBtn) qqCodeBtn.addEventListener('click', genQQCode);
+
+  // Minecraft 角色绑定：绑定 / 解绑 / 查背包皮肤
+  const mcBind = $('#mcBind');
+  if (mcBind) mcBind.addEventListener('click', bindMc);
+  const mcUnbind = $('#mcUnbind');
+  if (mcUnbind) mcUnbind.addEventListener('click', unbindMc);
+  const mcQueryBtn = $('#mcQuery');
+  if (mcQueryBtn) mcQueryBtn.addEventListener('click', queryMc);
+  loadMcBinding();
 
   // 邮箱 / 公告订阅：列表内每行按钮走事件委托（列表会随增删整体重绘）
   const mailSave = $('#mailSave');
