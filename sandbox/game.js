@@ -7402,6 +7402,12 @@
   var btnNet = document.getElementById('btnNet');
   if (btnNet) btnNet.addEventListener('click', netOpenPanel);
 
+  // 主菜单「进 Java 服务器」：跳到独立客户端页（自带协议栈与渲染，不碰沙盒主逻辑）
+  var btnJava = document.getElementById('btnJava');
+  if (btnJava) btnJava.addEventListener('click', function () {
+    window.location.href = 'mc.html';
+  });
+
   var tabWan = document.getElementById('tabWan');
   if (tabWan) tabWan.onclick = function () { netSwitchMode('wan'); };
   var tabLan = document.getElementById('tabLan');

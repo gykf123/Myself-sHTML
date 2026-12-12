@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>小小沙盒 · 进入 Java 服务器</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0e1116;color:#e6edf3;
+    font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  #mcCanvas{display:block;width:100vw;height:100vh}
+  .panel{position:absolute;top:16px;left:16px;width:min(92vw,380px);
+    background:rgba(20,26,34,.94);border:1px solid #2a313c;border-radius:12px;
+    padding:16px;box-shadow:0 8px 32px #0008;z-index:10}
+  .panel h1{font-size:16px;margin:0 0 4px}
+  .panel .sub{font-size:11px;color:#8fa4b8;margin-bottom:12px}
+  .row{display:flex;gap:8px;margin-bottom:8px;align-items:center}
+  .row label{width:56px;color:#8fa4b8;font-size:12px;flex:none}
+  input{flex:1;min-width:0;background:#0e1319;color:#e6edf3;border:1px solid #2a313c;
+    border-radius:6px;padding:7px 9px;font-size:13px}
+  button{background:#6cc04a;color:#0b1505;border:0;border-radius:6px;padding:9px 14px;
+    font-size:13px;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  button.ghost{background:#222a35;color:#e6edf3;border:1px solid #2a313c}
+  #mcStatus{margin:10px 0;font-size:12px;color:#e0a63a;min-height:18px}
+  #mcLog{background:#0a0e13;border:1px solid #222a35;border-radius:6px;padding:8px;
+    font:11px/1.45 ui-monospace,Consolas,monospace;color:#8fa4b8;height:150px;
+    overflow:auto;white-space:pre-wrap;word-break:break-all}
+  .hint{margin-top:10px;font-size:11px;color:#67788a}
+  .back{position:absolute;top:16px;right:16px;z-index:10;text-decoration:none;
+    background:rgba(20,26,34,.9);border:1px solid #2a313c;border-radius:8px;
+    padding:8px 12px;color:#e6edf3;font-size:12px}
+  #hud{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:5;
+    background:rgba(0,0,0,.45);border-radius:8px;padding:6px 14px;font-size:12px;
+    color:#fff;pointer-events:none;display:none}
+</style>
+</head>
+<body>
+<canvas id="mcCanvas"></canvas>
+<a class="back" href="/sandbox/index.html">← 返回小小沙盒</a>
+
+<div class="panel" id="mcPanel">
+  <h1>进入 Java 服务器</h1>
+  <div class="sub">通过转接层连接 · MC 26.3（协议 777）</div>
+  <div class="row"><label>服务器</label><input id="mcHost" value="jint.mcsh.gg"></div>
+  <div class="row"><label>端口</label><input id="mcPort" value="25565" type="number"></div>
+  <div class="row"><label>昵称</label><input id="mcName" value=""></div>
+  <div class="row" style="margin-top:10px">
+    <button id="mcGo">连接</button>
+    <button id="mcHide" class="ghost">收起面板</button>
+  </div>
+  <div id="mcStatus">未连接</div>
+  <div id="mcLog"></div>
+  <div class="hint">WASD 移动 · 服务器休眠时首次连接需等约 30 秒再重连</div>
+</div>
+
+<div id="hud">WASD 移动</div>
+
+<script src="three.min.js"></script>
+<script src="pako.min.js"></script>
+<script src="mc-blockstates.js"></script>
+<script src="mc-java.js"></script>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var nameEl=$('mcName');
+  try{ nameEl.value=localStorage.getItem('mcName')||('Web'+Math.floor(Math.random()*9999)); }catch(e){ nameEl.value='Web1'; }
+  $('mcGo').addEventListener('click',function(){
+    var host=$('mcHost').value.trim()||'jint.mcsh.gg';
+    var port=parseInt($('mcPort').value,10)||25565;
+    var name=nameEl.value.trim()||'Web'+Math.floor(Math.random()*9999);
+    try{ localStorage.setItem('mcName',name); }catch(e){}
+    $('mcLog').textContent='';
+    $('mcGo').disabled=true;
+    window.__mcjava.connect({host:host,port:port,username:name});
+  });
+  $('mcHide').addEventListener('click',function(){
+    var p=$('mcPanel'); p.style.display=(p.style.display==='none')?'block':'none';
+  });
+  // 进入 play 后自动收起面板、显示 HUD
+  var origStatus=window.__mcjava.C.onStatus;
+  window.__mcjava.C.onStatus=function(kind,msg){
+    if(origStatus) origStatus(kind,msg);
+    if(kind==='world'||kind==='play'){ $('mcPanel').style.display='none'; $('hud').style.display='block'; }
+  };
+})();
+</script>
+</body>
+</html>
