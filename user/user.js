@@ -546,11 +546,13 @@ async function mcApiCall(action, extra) {
   return { ok: res.ok, status: res.status, data: data || {} };
 }
 
-/* 从 mc-api 响应里取绑定信息，兼容多种字段形态 */
+/* 从 mc-api 响应里取绑定信息，兼容多种字段形态。
+   mc-api 的 me 在未绑定时可能返回 {success:true}（无 binding 字段），
+   此时返回 null 由调用方按「未绑定」处理，而不是当成接口故障。 */
 function mcBindingOf(data) {
   if (!data || typeof data !== 'object') return null;
-  const b = data.binding || (data.mc_uuid || data.mc_name ? data : null);
-  if (!b) return null;
+  const b = data.binding || data.data || (data.mc_uuid || data.mc_name || data.uuid || data.name ? data : null);
+  if (!b || typeof b !== 'object') return null;
   const uuid = b.mc_uuid || b.uuid || '';
   const name = b.mc_name || b.name || '';
   if (!uuid && !name) return null;
@@ -575,13 +577,15 @@ async function loadMcBinding() {
   } else if (status === 401) {
     state.textContent = '登录已失效，请重新登录';
     state.classList.add('dim');
-  } else if (ok && (data.bound === false || data.success === false && !data.error)) {
+  } else if (ok) {
+    // HTTP 200 但没解析出绑定：无论 {success:true}、{bound:false} 还是空对象，
+    // 一律按「未绑定」显示。me 接口结构由另端维护，不能因字段形态不同而误报故障。
     state.textContent = '未绑定 MC 角色';
     state.classList.add('dim');
     if (unbindBtn) unbindBtn.hidden = true;
     if (queryBtn) queryBtn.hidden = true;
   } else {
-    // 函数未部署 / 暂时不可用：行内说明，不阻塞其他绑定项
+    // 真正的网络错误 / HTTP 非 2xx：行内说明，不阻塞其他绑定项
     state.textContent = '查询暂不可用' + (data && data.error ? '（' + data.error + '）' : '');
     state.classList.add('dim');
   }
@@ -592,9 +596,10 @@ async function bindMc() {
   const nameEl = $('#mcName'), uuidEl = $('#mcUuid'), btn = $('#mcBind');
   const mc_name = nameEl ? nameEl.value.trim() : '';
   const mc_uuid = uuidEl ? uuidEl.value.trim() : '';
-  if (!mc_name && !mc_uuid) { showToast('请填写 MC 游戏名或 UUID'); return; }
-  if (mc_name && !/^[A-Za-z0-9_]{1,32}$/.test(mc_name)) { showToast('游戏名只能含字母、数字、下划线，最长 32 位'); return; }
-  if (mc_uuid && !/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(mc_uuid)) {
+  // 后端 mc-api/bind 要求 mc_uuid 与 mc_name 两项都必填，缺一即被拒。
+  if (!mc_name || !mc_uuid) { showToast('MC 游戏名和 UUID 都要填写'); return; }
+  if (!/^[A-Za-z0-9_]{1,32}$/.test(mc_name)) { showToast('游戏名只能含字母、数字、下划线，最长 32 位'); return; }
+  if (!/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(mc_uuid)) {
     showToast('UUID 格式不正确（应为 32 位十六进制，可带连字符）'); return;
   }
   if (btn) { btn.disabled = true; btn.textContent = '绑定中…'; }
@@ -734,7 +739,7 @@ function renderBindCard(row) {
       '</div>' +
       '<div class="bind-edit mc-edit">' +
         '<input id="mcName" class="bind-input" type="text" maxlength="32" placeholder="MC 游戏名" autocomplete="off" />' +
-        '<input id="mcUuid" class="bind-input" type="text" maxlength="36" placeholder="MC UUID（可选）" autocomplete="off" />' +
+        '<input id="mcUuid" class="bind-input mc-uuid" type="text" maxlength="36" placeholder="MC UUID（必填）" autocomplete="off" />' +
         '<button class="act-btn small primary" id="mcBind" type="button">绑定</button>' +
         '<button class="act-btn small ghost" id="mcQuery" type="button" hidden>查背包皮肤</button>' +
         '<button class="act-btn small danger" id="mcUnbind" type="button" hidden>解绑</button>' +
