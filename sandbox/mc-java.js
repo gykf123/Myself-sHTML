@@ -558,31 +558,55 @@
   function playEntityVelocity(r) { r.vi(); r.i16(); r.i16(); r.i16(); }
   function playChunkBatch(r) { /* Chunk Batch Finished: batchId varint */ }
 
-  // ---------- 区块解析（1.20.2+ section 格式） ----------
-  // Chunk Data and Update Light：chunkX i32 / chunkZ i32 / heightmaps NBT /
-  // dataSize varint / data bytes（每个 section: blockCount varint + bitsPerEntry u8
-  // + palette varint[] + dataArray long[]）/ blockEntities NBT array / light data
+  // ---------- 区块解析（1.21.5+ / 26.x 格式） ----------
+  // Chunk Data and Update Light（经 1.21.9 protocol.json + 26.3 抓包确认）：
+  //   x i32 / z i32 /
+  //   heightmaps: varint count + 每项{ type varint, data: varint count + i64[] }  ← 1.21.5 起不再是 NBT
+  //   chunkData: ByteArray（varint 长度 + 字节）
+  //   blockEntities / 各 light mask + light：本客户端不渲染光照，跳过即可
+  // section：blockCount varint / fluidCount varint(1.21.5新增) / blockStates 调色板容器
+  //   bits=0 单值：palette 1 个 varint，无 packed；
+  //   bits>0：palette varint[]（个数=varint），packed long[]，
+  //           longs = ceil(4096 / floor(64/bits))  ← 1.21.5 改的公式（旧 ceil(4096*bits/64) 会错位）
   function playChunk(r) {
-    dumpHead(r, 32);
     var cx = r.i32(), cz = r.i32();
-    try { readNbt(r); } catch (e) { log('heightmap parse err'); return; } // heightmaps
+    // heightmaps（新格式，非 NBT）
+    var hmCount = r.vi();
+    if (hmCount > 64) { log('heightmap count 异常 ' + hmCount); return; }
+    for (var h = 0; h < hmCount; h++) {
+      r.vi(); // heightmap type
+      var nlong = r.vi();
+      r.bytes(nlong * 8);
+    }
     var dataSize = r.vi();
+    if (dataSize <= 0 || dataSize > 2 * 1024 * 1024) { log('chunkData 长度异常 ' + dataSize); return; }
     var data = r.bytes(dataSize);
     var dr = new Reader(data);
     var sections = [];
-    var minY = -64;
     // 26.x section 数按 data 长度自适应：一直读到 data 用尽
     while (dr.left() > 0) {
       var blockCount = dr.vi();
+      var fluidCount = dr.vi();       // 1.21.5+ 新增
       var bits = dr.u8();
       if (bits > 15) break; // 保护
       var palette = [];
       var pcount = bits === 0 ? 1 : dr.vi();
       for (var i = 0; i < pcount; i++) palette.push(dr.vi());
-      // packed data：long 数组，长度 = ceil(4096 * bits / 64)
-      var longs = bits === 0 ? 0 : Math.ceil(4096 * bits / 64);
+      // packed data：long 数组，1.21.5 新公式
+      var longs = bits === 0 ? 0 : Math.ceil(4096 / Math.floor(64 / bits));
+      if (longs * 8 > dr.left()) break; // 数据不足，避免越界
       var packed = dr.bytes(longs * 8);
-      sections.push({ blockCount: blockCount, bits: bits, palette: palette, packed: packed });
+      // 跳过 biome 调色板容器（每 section 后跟 biome palette，本客户端不渲染）
+      try {
+        var bbits = dr.u8();
+        var bpc = bbits === 0 ? 1 : dr.vi();
+        for (var j = 0; j < bpc; j++) dr.vi();
+        if (bbits > 0) {
+          var blongs = Math.ceil(64 / Math.floor(64 / bbits));
+          dr.bytes(blongs * 8);
+        }
+      } catch (e) { break; }
+      sections.push({ blockCount: blockCount, fluidCount: fluidCount, bits: bits, palette: palette, packed: packed });
     }
     WORLD.chunks[cx + ',' + cz] = { cx: cx, cz: cz, sections: sections };
     if (C.onChunk) C.onChunk(cx, cz);

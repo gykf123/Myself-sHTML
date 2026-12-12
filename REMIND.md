@@ -870,3 +870,16 @@
 - **协议探测关键结论（浏览器端要用）**：① Set Compression 阈值 256，**此后客户端发的所有包都必须带压缩 framing**（`[packetLen][uncompressedLen=0][packetId][body]`，uncompressedLen=0 表示不压缩）——之前 login_ack 缺这个前缀导致服务端静默断连，排查最久；② 完整流程：握手(nextState=2)→LoginStart(username+uuid)→收 SetCompression(3)+LoginSuccess(2)→发 login_ack(3,带framing)→配置阶段收 CustomPayload(1)/FeatureFlags(13)/KnownPacks(15)/**RegistryData(7)×约20包共60KB**(方块/物品/实体/维度注册表)/KeepAlive(4)→发 client_information(0)+select_known_packs(7,空列表)+finish_config(3)→play。③ Wiki `Java_Edition_protocol/Packets` 当前就是 26.3/777 的表，但 26.1 minecraft-data 的包 ID 有偏差（如 knownpacks 26.1=14、26.3=15），**以 Wiki 26.3 表为准**。
 - **下一步**：浏览器端协议客户端（解析 NBT registry → 建方块状态表 → 解析区块 → Three.js 渲染）+ 主菜单按钮。这是大头，逐项推进。
 - **公告仍未发**：本环境无 Supabase 管理员凭据；留言板汇报后标注凭据恢复需补发。
+
+## 2026-12-12 小小沙盒：Java 服浏览器客户端（commit 90ba876）
+
+- **承接服务端地基**：上次卡在 429 限流，本轮恢复后继续浏览器端。新增 4 个文件：`mc-java.js`（协议 777 客户端）、`mc.html`（独立页面）、`mc-blockstates.js`（静态方块色表）、`pako.min.js`（同步 zlib 解压）；`game.js`/`index.html` 加主菜单「进 Java 服务器」入口。已推送 GitHub。
+- **关键协议结论（实测抓包，非推断）**：
+  - 服务端是 **MCServerHost 休眠制**：status ping 显示 `MCServerHost/offline`，首次真 join 触发唤醒，回「Your server is starting. Rejoin in ~30s」，30 秒后才变 `Paper 26.3`。**每次调试前必须 join 唤醒 + 轮询等 Paper**，否则 join 会一直被拒或进 play 后立刻断开（本轮 4 次空 play 包就是这个原因，不是代码 bug）。
+  - Set Compression 后客户端所有包必须带压缩 framing `[len][uncompressedLen=0][id][body]`（0=不压缩），漏写会静默断连。
+  - **26.3 的 play clientbound 包 ID 与 26.1 minecraft-data 表整体偏移**，以实测为准：`Login(JoinGame)=50`(非0x31)、`KeepAlive=44`、`ChunkData&UpdateLight=46`(37KB大包，非26.1的0x27)、`ChunkBatchFinished=39`、`PlayerChat=65`、`Difficulty=10`。26.1 表只能参考小 ID（24=CustomPayload/16=DeclareCommands 等吻合）。
+  - 服务端**不发 `minecraft:block` registry**（1.21.5+/26.x 改动，方块表客户端内置），实测 32 个 registry 里只有 biome/enchantment/dialog/worldgen 等。解法：从 minecraft-data 1.21.5 `blocks.json` 的 `minStateId` 生成 **1043 段 stateId→近似颜色**静态表（`mc-blockstates.js`，15KB），渲染二分查找，26.3 新增方块落表外显示默认灰（可接受，渲染本就是近似）。
+  - NBT 是**网络 NBT**：无名根，string 用 varint 长度，list/array 长度 varint。`readNbt` 越界要抛错而非死循环——之前 compound `while(true)` 遇到 `u8()` 返回 undefined 导致主线程死锁，`Reader.u8()` 已加越界抛错 + 各调用点 try/catch。
+- **未完成 / 待续**：区块渲染端到端未跑通——服务端休眠制导致 finish_config 后进 play 常无 chunk 包，4 次抓取都空。`playChunk` 的 26.x section 格式（blockCount+bits+palette+packed longs）是按 1.20.2+ 通用格式写的，已有 dumpHead 探针但没抓到真实 chunk 字节验证。下次若服务器稳定，用 `/tmp/grabdump3.py` 抓 `DUMP@` 行核对 Login/Chunk 头部再精修。
+- **验证**：`node --check mc-java.js` 通过；registry 32 项全部解析成功、进 play、静态色表加载；本地 8081 mcprobe/白名单/WS ping 早前已过。
+- **公告仍未发**：本环境无 Supabase 管理员凭据；留言板汇报后标注凭据恢复需补发。
