@@ -67,6 +67,32 @@
       });
   }
 
+  // 封禁页地址：命中封禁后跳转过去，集中写明原因/期限/范围。
+  var BAN_PAGE = '/banned/index.html';
+
+  // 用封禁信息生成签名：内容没变时不重复跳转（用户点“返回主页”后不该被反复弹回），
+  // 一旦原因/期限/范围变化（新的封禁），签名变化，会再次引导到封禁页。
+  function banSig(d) {
+    return [d.reason || '', d.until || '', d.permanent ? 1 : 0, d.scope || ''].join('|');
+  }
+
+  // 已在封禁页就别再跳，避免循环。
+  function onBanPage() {
+    return /\/banned\/(index\.html)?$/.test(location.pathname);
+  }
+
+  function goBanPage(d) {
+    var sig = banSig(d);
+    var acked = null;
+    try {
+      sessionStorage.setItem('fsBanData', JSON.stringify(d));
+      acked = sessionStorage.getItem('fsBanAck');
+    } catch (e) {}
+    // 已确认过同一条封禁 → 不再强制跳转，仅保留横幅提示。
+    if (acked === sig || onBanPage()) return;
+    try { location.replace(BAN_PAGE); } catch (e) { location.href = BAN_PAGE; }
+  }
+
   function showBanner(d) {
     if (document.getElementById('fsBanBanner')) return;
     var el = document.createElement('div');
@@ -96,6 +122,8 @@
       .then(function (d) {
         if (!d || d.banned !== true) return;
         window.__fsBanned = d;
+        // 先存数据并跳封禁页（写明原因）；若因签名相同/环境限制未跳，仍弹横幅兜底。
+        goBanPage(d);
         showBanner(d);
         try { window.dispatchEvent(new CustomEvent('fs:banned', { detail: d })); } catch (e) {}
       });

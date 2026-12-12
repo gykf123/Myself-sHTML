@@ -273,7 +273,21 @@
       btn.disabled = true; btn.textContent = '登录中...';
       setMsg(msg, '', true);
       const { ok, data } = await callFn('login', { username, password });
-      if (!ok) { btn.disabled = false; btn.textContent = '登录'; setMsg(msg, data.error || '登录失败', false); return; }
+      if (!ok) {
+        // 后端明确标记封禁时，存下原因并跳封禁页集中展示；否则维持行内报错。
+        // 只认服务端信号（banned 字段 / 封禁类 code），不靠错误文案猜，避免误伤“待审核”。
+        var banFlag = data && (data.banned === true ||
+          (data.code && /^(BANNED|ACCOUNT_BANNED|USER_BANNED)$/i.test(data.code)));
+        if (banFlag) {
+          var d = { banned: true, reason: data.reason || data.ban_reason || data.error || '',
+            until: data.until || data.banned_until || '', permanent: !!data.permanent, scope: '全站登录' };
+          try { sessionStorage.setItem('fsBanData', JSON.stringify(d)); sessionStorage.removeItem('fsBanAck'); } catch (e) {}
+          btn.disabled = false; btn.textContent = '登录';
+          location.replace('/banned/index.html');
+          return;
+        }
+        btn.disabled = false; btn.textContent = '登录'; setMsg(msg, data.error || '登录失败', false); return;
+      }
       const token = data.token;
       if (!token) { btn.disabled = false; btn.textContent = '登录'; setMsg(msg, '登录成功但未返回 token', false); return; }
       const target = new URL(getRedirect());
@@ -299,7 +313,18 @@
     // 回调页在「该 GitHub 尚未关联本站账号」时会带错误回到这里
     const ghErr = qs.get('gh_error');
     if (ghErr) {
-      setMsg(ghMsg, ghErr, false);
+      // 明确含“封禁/封号”字样才跳封禁页；待审核等其它原因维持行内提示。
+      if (/封禁|封号|banned/i.test(ghErr)) {
+        try {
+          sessionStorage.setItem('fsBanData', JSON.stringify({
+            banned: true, reason: ghErr, until: '', permanent: false, scope: '全站登录'
+          }));
+          sessionStorage.removeItem('fsBanAck');
+        } catch (e) {}
+        location.replace('/banned/index.html');
+      } else {
+        setMsg(ghMsg, ghErr, false);
+      }
       try {
         const u = new URL(location.href);
         u.searchParams.delete('gh_error');
@@ -347,6 +372,6 @@
       document.getElementById('loginPassword').focus();
     });
   </script>
-  <script src="/visit.js?v=20261107" defer></script>
+  <script src="/visit.js?v=20261212a" defer></script>
 </body>
 </html>
