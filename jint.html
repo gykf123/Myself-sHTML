@@ -61,7 +61,7 @@ input:focus{outline:none;border-color:var(--acc)}
 .plist{display:grid;gap:10px;margin-top:14px}
 .prow{display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;transition:.15s}
 .prow:hover{border-color:var(--cyan);background:var(--panel2)}
-.prow .head{width:38px;height:38px;flex:none;border-radius:7px;object-fit:cover;image-rendering:pixelated;border:1px solid var(--line);background:#101620}
+.prow .head{width:38px;height:38px;flex:none;border-radius:7px;image-rendering:pixelated;border:1px solid var(--line);background:#101620;display:block}
 .prow .meta{flex:1;min-width:0}
 .prow .nm{font-weight:700;display:flex;align-items:center;gap:8px}
 .tag{font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--dim)}
@@ -82,10 +82,11 @@ input:focus{outline:none;border-color:var(--acc)}
 .kv{display:grid;grid-template-columns:82px 1fr;gap:6px 10px;font-size:14px}
 .kv .k{color:var(--dim)}
 .inv-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:5px;margin-top:14px;max-width:460px}
-.slot{aspect-ratio:1;background:var(--bg2);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--muted);position:relative;overflow:hidden}
+.slot{aspect-ratio:1;background:var(--bg2);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:9px;color:var(--muted);position:relative;overflow:hidden;padding:2px}
 .slot.has{border-color:rgba(108,192,74,.45);color:var(--fg)}
-.slot .c{position:absolute;bottom:1px;right:3px;font-size:10px;color:var(--acc2);font-weight:700}
-.item-name{font-size:10px;word-break:break-all;line-height:1.15;text-align:center;padding:2px}
+.slot .ico{width:30px;height:30px;image-rendering:pixelated;object-fit:contain;flex:none}
+.slot .c{position:absolute;bottom:1px;right:3px;font-size:10px;color:var(--acc2);font-weight:700;background:rgba(11,14,20,.7);padding:0 2px;border-radius:3px}
+.item-name{font-size:9px;word-break:break-all;line-height:1.05;text-align:center;max-width:100%;overflow:hidden}
 .loginbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .loginbar .who{color:var(--dim);font-size:13px}
 .loginbar .who b{color:var(--cyan)}
@@ -230,19 +231,28 @@ function ensureViewer(which){
   return viewer;
 }
 
-// 2D 降级：3D 库没加载出来时，用皮肤贴图顶部 8x8 像素画个头像
-function drawFallback(canvasId,p){
-  var cv=$(canvasId);if(!cv||!p||!p.skin_url)return;
+// 在 canvas 上画 MC 头像（皮肤两层合成：底层脸部 8,8 + 外层 40,8）
+function paintHead(cv,skinUrl){
+  if(!cv||!skinUrl)return;
   var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width||38,H=cv.height||38;
   var img=new Image();img.crossOrigin='anonymous';
   img.onload=function(){
     try{
-      ctx.clearRect(0,0,cv.width,cv.height);
+      ctx.clearRect(0,0,W,H);
       ctx.imageSmoothingEnabled=false;
-      ctx.drawImage(img,8,8,8,8,0,0,cv.width,cv.height);
+      // 底层脸部 (8,8,8,8)
+      ctx.drawImage(img,8,8,8,8,0,0,W,H);
+      // 第二层 overlay 脸部 (40,8,8,8)：64x64 皮肤有，64x32 没有
+      if(img.height===64) ctx.drawImage(img,40,8,8,8,0,0,W,H);
     }catch(e){}
   };
-  img.src=p.skin_url;
+  img.src=skinUrl;
+}
+// 2D 降级：3D 库没加载出来时，画带两层的头像
+function drawFallback(canvasId,p){
+  var cv=$(canvasId);if(!cv||!p||!p.skin_url)return;
+  paintHead(cv,p.skin_url);
 }
 
 function loadSkin(v,p,canvasId){
@@ -300,7 +310,13 @@ function renderInv(el,p,hintEl){
   var h='';
   for(var s=0;s<9;s++){
     var it=bySlot[s];
-    if(it) h+='<div class="slot has" title="'+esc(itemName(it.id))+'"><div class="item-name">'+esc(itemName(it.id))+'</div>'+(it.count>1?'<span class="c">'+it.count+'</span>':'')+'</div>';
+    if(it){
+      var iid=String(it.id||'').replace(/^minecraft:/,'');
+      h+='<div class="slot has" title="'+esc(itemName(it.id))+'">'+
+         '<img class="ico" src="https://mc-icons.netlify.app/icons/'+esc(iid)+'.png" alt="" onerror="this.style.display=\'none\'">'+
+         '<span class="item-name">'+esc(itemName(it.id))+'</span>'+
+         (it.count>1?'<span class="c">'+it.count+'</span>':'')+'</div>';
+    }
     else h+='<div class="slot"></div>';
   }
   el.innerHTML=h;
@@ -319,14 +335,20 @@ function showPlayer(p){
 
 /* ---------- 玩家列表 ---------- */
 function headImg(p){
-  if(p.skin_url)return '<img class="head" src="'+esc(p.skin_url)+'" alt="" style="object-position:0 0;object-fit:none;width:38px;height:38px">';
-  return '<div class="head"></div>';
+  return '<canvas class="head" width="38" height="38" data-skin="'+esc(p.skin_url||'')+'"></canvas>';
+}
+function paintHeadsIn(box){
+  Array.prototype.forEach.call(box.querySelectorAll('canvas.head'),function(cv){
+    var u=cv.getAttribute('data-skin');if(u)paintHead(cv,u);
+  });
 }
 async function loadPlayers(){
   var box=$('plist');box.innerHTML='<div class="empty">加载中 <span class="spin"></span></div>';
   try{
     var d=await get('/players?limit=50');
     var players=d.players||[];
+    // 隐藏空号/新号：没有皮肤（从未真正同步过）的角色不显示
+    players=players.filter(function(p){return !!p.skin_url});
     if(!d.success||!players.length){box.innerHTML='<div class="empty">暂无玩家数据</div>';return}
     uname2id={};
     box.innerHTML=players.map(function(p){
@@ -336,6 +358,7 @@ async function loadPlayers(){
         '<div class="sm">'+(p.position?'x '+p.position.x+' · z '+p.position.z:'位置未知')+' · '+fmtTime(p.synced_at)+'</div></div>'+
         '<span style="color:var(--muted);font-size:12px">查看 ›</span></div>';
     }).join('');
+    paintHeadsIn(box);   // 画列表头像（两层合成）
     Array.prototype.forEach.call(box.querySelectorAll('.prow'),function(row){
       row.onclick=function(){queryName(row.getAttribute('data-name'))};
     });
