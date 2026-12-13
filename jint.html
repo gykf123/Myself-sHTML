@@ -97,6 +97,35 @@ input:focus{outline:none;border-color:var(--acc)}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:28px 20px 44px;border-top:1px solid var(--line);margin-top:20px}
 .spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
 @keyframes sp{to{transform:rotate(360deg)}}
+/* 新手入门 / 规则 / FAQ / 页脚 */
+.steps{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+@media(max-width:760px){.steps{grid-template-columns:1fr}}
+.step-col{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:16px}
+.step-col h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+.step-col h3 .plat{font-size:11px;padding:2px 8px;border-radius:10px;background:rgba(108,192,74,.15);color:var(--acc)}
+.step-col h3 .plat.be{background:rgba(77,184,208,.15);color:var(--cyan)}
+.steps ol{margin:0;padding-left:20px}
+.step-col li{padding:5px 0;font-size:13px;color:var(--dim)}
+.step-col li b{color:var(--fg)}
+.step-col li code{background:var(--panel2);padding:1px 6px;border-radius:4px;color:var(--acc2);font-size:12px}
+.rule-list{margin:0;padding:0;list-style:none;display:grid;gap:9px}
+.rule-list li{display:flex;gap:10px;align-items:flex-start;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:11px 13px;font-size:13px;color:var(--dim)}
+.rule-list li .rk{color:var(--acc);font-weight:700;flex:none}
+.rule-list li b{color:var(--fg)}
+.faq details{background:var(--bg2);border:1px solid var(--line);border-radius:9px;margin-bottom:8px;overflow:hidden}
+.faq summary{cursor:pointer;padding:11px 14px;font-size:14px;font-weight:600;color:var(--fg);list-style:none;display:flex;align-items:center;gap:9px;user-select:none}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::before{content:'+';color:var(--acc);font-size:16px;width:14px;text-align:center;flex:none}
+.faq details[open] summary::before{content:'\2212'}
+.faq details[open] summary{border-bottom:1px solid var(--line)}
+.faq .fa{border-color:var(--cyan)}
+.faq .a{padding:12px 14px 13px 37px;font-size:13px;color:var(--dim);line-height:1.75}
+.faq .a code{background:var(--panel2);padding:1px 6px;border-radius:4px;color:var(--acc2)}
+footer a{color:var(--cyan)}
+.foot-note{max-width:640px;margin:10px auto 0;color:var(--muted);font-size:11px;line-height:1.7}
+.backtop{position:fixed;right:18px;bottom:20px;width:38px;height:38px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:17px;cursor:pointer;opacity:0;pointer-events:none;transition:.2s;z-index:9}
+.backtop.show{opacity:1;pointer-events:auto}
+.backtop:hover{border-color:var(--acc);color:var(--acc)}
 </style>
 </head>
 <body>
@@ -127,6 +156,32 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:28px 20px 44p
       <div class="addr"><span class="label">基岩</span><code>jint.mcsh.gg:19132</code><button class="btn" data-copy="jint.mcsh.gg:19132">复制</button></div>
     </div>
     <div class="hint">Java：多人游戏 → 添加服务器填上面地址。基岩（手机/主机）：添加服务器填基岩地址。首次进服 Java 用 <code>/register 密码 密码</code>，之后 <code>/login 密码</code>；基岩走 Xbox 身份自动免登录。</div>
+  </section>
+
+  <section class="card">
+    <h2><span class="dot" style="background:var(--cyan);box-shadow:0 0 12px var(--cyan)"></span>新手入门</h2>
+    <p class="desc">三步就能进服，手机电脑都能玩。第一次来照着做就行。</p>
+    <div class="steps">
+      <div class="step-col">
+        <h3><span class="plat">JAVA</span> 电脑端</h3>
+        <ol>
+          <li>打开 Minecraft <b>Java 版 1.21+</b>，进入「多人游戏」</li>
+          <li>点「添加服务器」，地址填 <code>jint.mcsh.gg</code>，端口 <code>25565</code></li>
+          <li>进服后首次用 <code>/register 密码 密码</code> 注册</li>
+          <li>以后每次进服输 <code>/login 密码</code> 即可</li>
+        </ol>
+      </div>
+      <div class="step-col">
+        <h3><span class="plat be">基岩</span> 手机 / 主机</h3>
+        <ol>
+          <li>打开 Minecraft <b>基岩版</b>（手机 / Windows / 主机）</li>
+          <li>「服务器」→「添加服务器」，填 <code>jint.mcsh.gg</code>，端口 <code>19132</code></li>
+          <li>用 Xbox 身份自动登录，<b>不用记密码</b></li>
+          <li>和 Java 玩家在同一个世界里玩</li>
+        </ol>
+      </div>
+    </div>
+    <div class="hint">服务器无人时会休眠，第一次连可能需要十几秒唤醒——看到「世界已满 / 连接超时」别急，多试两次就好。</div>
   </section>
 
   <section class="card">
@@ -184,8 +239,38 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:28px 20px 44p
     </div>
   </section>
 
-  <footer>JINT 服务器 · 苦力怕的花 &nbsp;|&nbsp; <a href="/">返回主站</a></footer>
+  <section class="card">
+    <h2><span class="dot" style="background:var(--acc2);box-shadow:0 0 12px var(--acc2)"></span>关于 &amp; 规则</h2>
+    <p class="desc">一个放松的互通生存服，规矩不多，但请一起维护好玩的环境。</p>
+    <ul class="rule-list">
+      <li><span class="rk">01</span><div><b>Java 与基岩互通</b> —— 两个端的玩家在同一个世界，一起挖矿一起盖房子。</div></li>
+      <li><span class="rk">02</span><div><b>死亡不掉落</b> —— 死了不掉背包里的东西，放心去浪。</div></li>
+      <li><span class="rk">03</span><div><b>离线登录，无需正版</b> —— Java 端自己注册个密码就能玩。</div></li>
+      <li><span class="rk">04</span><div><b>不闹事</b> —— 别恶意破坏别人建筑、别开挂欺负人。服里装了记录与反作弊插件，异常行为会被记下来（只记录不自动封禁）。</div></li>
+      <li><span class="rk">05</span><div><b>密码自己记好</b> —— 忘了不好找回来，基岩端用 Xbox 身份则不用担心这个。</div></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2><span class="dot" style="background:var(--cyan);box-shadow:0 0 12px var(--cyan)"></span>常见问题</h2>
+    <p class="desc">进服前大概率会碰到的问题，点开看看。</p>
+    <div class="faq">
+      <details><summary>连不上 / 提示「世界已满」，是不是真满了？</summary><div class="a">基本不是。服务器平时无人时会自动休眠，第一次连要等十几秒唤醒，握手超时常被误报成「世界已满」。多连几次、间隔几秒再试一般就好了。</div></details>
+      <details><summary>Java 端注册了密码，忘了怎么办？</summary><div class="a">目前没有自助改密入口。记不记得 Serversee 登录态都可以在上面「我的角色」查到自己的绑定信息；实在想不起来，找服主重置。基岩端走 Xbox 身份，不需要密码。</div></details>
+      <details><summary>为什么我基岩端不用输入密码？</summary><div class="a">基岩端通过 Geyser / Floodgate 用你的 Xbox 身份自动登录，这是互通的正常表现，不是异常，也不用再执行 <code>/login</code>。</div></details>
+      <details><summary>玩家列表里为什么查不到我？</summary><div class="a">列表只显示「已经同步过数据且有皮肤」的角色。新号或测试空号不会立刻出现，等你的背包数据同步一次后就会有了。你也可以直接用上面「查询玩家」按名字精确查。</div></details>
+      <details><summary>皮肤是怎么来的？能换吗？</summary><div class="a">离线账号本身没有正版皮肤，本站通过 LittleSkin 按游戏名补齐；没上传的会用一个兜底皮肤。想换皮肤，去 LittleSkin 上传你游戏名对应的角色皮肤即可，同步后会更新。</div></details>
+      <details><summary>查背包 / 查皮肤会泄露我的位置吗？</summary><div class="a">不会。上面玩家档案、玩家列表走的是<b>公开无鉴权接口</b>，刻意<b>不含坐标</b>（x/y/z）。只有你自己登录后用「我的角色」查询，才可能看到自己的位置，别人看不到。</div></details>
+      <details><summary>延迟有点高，正常吗？</summary><div class="a">服务器在境外，国内直连有延迟是正常的。状态卡片里的延迟只是探测值，实际手感看你自己网络；卡顿时换个网络时段再试。</div></details>
+    </div>
+  </section>
+
+  <footer>
+    <div>JINT 服务器 · 苦力怕的花 &nbsp;|&nbsp; <a href="/">返回主站</a></div>
+    <p class="foot-note">本站玩家档案数据来自公开接口，仅展示已同步的皮肤与背包快照，不含任何玩家坐标等实时位置信息。进服即表示同意上述说明。</p>
+  </footer>
 </div>
+<button class="backtop" id="backtop" aria-label="回到顶部">↑</button>
 
 <script>
 (function(){
@@ -436,6 +521,14 @@ $('btnSearch').onclick=function(){queryName($('q').value)};
 $('q').addEventListener('keydown',function(e){if(e.key==='Enter')queryName($('q').value)});
 $('btnRefresh').onclick=loadPlayers;
 $('btnMine').onclick=mine;
+
+/* 回到顶部 */
+(function(){
+  var b=$('backtop');if(!b)return;
+  var onScroll=function(){b.classList.toggle('show',window.scrollY>400)};
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  b.onclick=function(){window.scrollTo({top:0,behavior:'smooth'})};
+})();
 
 /* 登录态提示 */
 (function(){
