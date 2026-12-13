@@ -1,0 +1,33 @@
+{
+  "updated_at": "2026-12-13 18:26",
+  "source": "服务器玩家存档 bukkit.firstPlayed/lastKnownName + Spigot.ticksLived（累计在线）",
+  "players": [
+    {
+      "rank": 1,
+      "name": "fengyichen",
+      "hours": 3.3,
+      "level": 18,
+      "xp": 485,
+      "last_seen": "2026-12-13",
+      "uuid": "c05409c7-feb4-3654-b92c-5aa21da8dab8"
+    },
+    {
+      "rank": 2,
+      "name": "FeSui",
+      "hours": 1.6,
+      "level": 16,
+      "xp": 383,
+      "last_seen": "2026-12-13",
+      "uuid": "be6550e2-e3e0-3374-b419-938113b6cf23"
+    },
+    {
+      "rank": 3,
+      "name": "mmgay",
+      "hours": 0.1,
+      "level": 0,
+      "xp": 0,
+      "last_seen": "2026-12-13",
+      "uuid": "cb1d65be-040f-3d0c-87ea-4432f5b1c240"
+    }
+  ]
+}
