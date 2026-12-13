@@ -300,7 +300,7 @@ function renderKv(el,p){
     '<div class="k">UUID</div><div style="word-break:break-all;font-size:12px">'+esc(p.mc_uuid)+'</div>'+
     '<div class="k">模式</div><div><span class="tag gm-'+esc(p.gamemode)+'">'+esc(p.gamemode||'—')+'</span></div>'+
     '<div class="k">维度</div><div>'+esc(p.dimension||'—')+'</div>'+
-    '<div class="k">坐标</div><div>'+(p.position?'x '+p.position.x+' · y '+p.position.y+' · z '+p.position.z:'—')+'</div>'+
+    (p.position?'<div class="k">坐标</div><div>x '+p.position.x+' · y '+p.position.y+' · z '+p.position.z+'</div>':'')+
     '<div class="k">皮肤</div><div>'+(p.skin_model==='slim'?'修身 (slim)':'标准 (steve)')+'</div>'+
     '<div class="k">同步于</div><div>'+fmtTime(p.synced_at)+'</div>';
 }
@@ -355,7 +355,7 @@ async function loadPlayers(){
       uname2id[p.mc_name.toLowerCase()]=p.mc_uuid;
       return '<div class="prow" data-name="'+esc(p.mc_name)+'">'+headImg(p)+
         '<div class="meta"><div class="nm">'+esc(p.mc_name)+' <span class="tag gm-'+esc(p.gamemode)+'">'+esc(p.gamemode||'')+'</span></div>'+
-        '<div class="sm">'+(p.position?'x '+p.position.x+' · z '+p.position.z:'位置未知')+' · '+fmtTime(p.synced_at)+'</div></div>'+
+        '<div class="sm">'+fmtTime(p.synced_at)+' 同步</div></div>'+
         '<span style="color:var(--muted);font-size:12px">查看 ›</span></div>';
     }).join('');
     paintHeadsIn(box);   // 画列表头像（两层合成）
