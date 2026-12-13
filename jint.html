@@ -7,7 +7,7 @@
 <meta name="description" content="JINT Minecraft 服务器官网 —— 进服地址、服务器状态、玩家背包与皮肤查询（3D 可旋转）">
 <link rel="icon" href="/favicon.png">
 <script src="/site-nav.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/bundles/skinview3d.bundle.js"></script>
+<script src="/skinview3d.bundle.js" onerror="this.onerror=null;this.src='https://unpkg.com/skinview3d@3.4.2/bundles/skinview3d.bundle.js'"></script>
 <style>
 :root{
   --bg:#0b0e14; --bg2:#111621; --panel:#151b27; --panel2:#1b2331;
@@ -142,7 +142,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:28px 20px 44p
     <div class="detail" id="detail">
       <div class="top">
         <div class="viewerbox">
-          <canvas id="skinCanvas"></canvas>
+          <canvas id="skinCanvas" width="240" height="320"></canvas>
           <div class="vctrl">
             <button class="btn on" id="btnAuto">自动旋转</button>
             <button class="btn" id="btnIdle">待机动画</button>
@@ -171,7 +171,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:28px 20px 44p
     <div class="detail" id="mineDetail">
       <div class="top">
         <div class="viewerbox">
-          <canvas id="mineCanvas"></canvas>
+          <canvas id="mineCanvas" width="240" height="320"></canvas>
           <div class="vtip">拖动旋转 · 滚轮缩放</div>
         </div>
         <div class="info">
@@ -205,10 +205,13 @@ async function get(path){
 }
 
 /* ---------- 3D viewer ---------- */
+// 懒初始化：必须在容器 display:block 之后创建，否则 canvas 尺寸为 0 渲染不出来
 function makeViewer(canvasId){
   if(!window.skinview3d) return null;
+  var cv=$(canvasId);
+  if(!cv) return null;
   try{
-    var v=new skinview3d.SkinViewer({canvas:$(canvasId),width:240,height:320});
+    var v=new skinview3d.SkinViewer({canvas:cv,width:240,height:320});
     v.zoom=0.9;
     v.autoRotate=true;
     v.autoRotateSpeed=4;
@@ -217,15 +220,43 @@ function makeViewer(canvasId){
     return v;
   }catch(e){console.warn('viewer init',e);return null}
 }
-var viewer=makeViewer('skinCanvas');
-var mineViewer=makeViewer('mineCanvas');
+var viewer=null, mineViewer=null;
+function ensureViewer(which){
+  if(which==='mine'){
+    if(!mineViewer) mineViewer=makeViewer('mineCanvas');
+    return mineViewer;
+  }
+  if(!viewer) viewer=makeViewer('skinCanvas');
+  return viewer;
+}
 
-function loadSkin(v,p){
-  if(!v||!p)return;
+// 2D 降级：3D 库没加载出来时，用皮肤贴图顶部 8x8 像素画个头像
+function drawFallback(canvasId,p){
+  var cv=$(canvasId);if(!cv||!p||!p.skin_url)return;
+  var ctx=cv.getContext('2d');if(!ctx)return;
+  var img=new Image();img.crossOrigin='anonymous';
+  img.onload=function(){
+    try{
+      ctx.clearRect(0,0,cv.width,cv.height);
+      ctx.imageSmoothingEnabled=false;
+      ctx.drawImage(img,8,8,8,8,0,0,cv.width,cv.height);
+    }catch(e){}
+  };
+  img.src=p.skin_url;
+}
+
+function loadSkin(v,p,canvasId){
+  if(!p)return;
+  if(!v){ // 3D 库不可用 → 2D 头像降级
+    if(canvasId) drawFallback(canvasId,p);
+    return;
+  }
   var url=p.skin_url;
   if(url){
-    try{ v.loadSkin(url,{model:p.skin_model==='slim'?'slim':'default'}); }
-    catch(e){ console.warn('loadSkin',e); }
+    try{
+      var ret=v.loadSkin(url,{model:p.skin_model==='slim'?'slim':'default'});
+      if(ret&&typeof ret.catch==='function') ret.catch(function(){if(canvasId)drawFallback(canvasId,p)});
+    }catch(e){ if(canvasId)drawFallback(canvasId,p); }
   }else{
     try{ v.loadSkin(null); }catch(e){}
   }
@@ -280,8 +311,9 @@ function renderInv(el,p,hintEl){
 }
 function showPlayer(p){
   renderKv($('kv'),p);renderInv($('inv'),p,$('invHint'));
-  loadSkin(viewer,p);
-  $('detail').classList.add('show');
+  $('detail').classList.add('show');              // 先显示，canvas 才有尺寸
+  var v=ensureViewer('main');
+  loadSkin(v,p,'skinCanvas');
   $('detail').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 
@@ -341,8 +373,9 @@ async function mine(){
       skin_url:toSkinUrl(d.skin), skin_model:toSkinModel(d.skin)
     };
     renderKv($('mineKv'),p);renderInv($('mineInv'),p,$('mineInvHint'));
-    loadSkin(mineViewer,p);
-    $('mineDetail').classList.add('show');
+    $('mineDetail').classList.add('show');        // 先显示，canvas 才有尺寸
+    var mv=ensureViewer('mine');
+    loadSkin(mv,p,'mineCanvas');
   }catch(e){msg.className='msg err';msg.textContent='查询失败：'+e.message}
 }
 function toSkinUrl(b64){
