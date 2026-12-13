@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JINT服务器 · 官网</title>
+<meta name="description" content="JINT Minecraft 服务器官网 —— 进服地址、服务器状态、玩家背包与皮肤查询（3D 可旋转）">
+<link rel="icon" href="/favicon.png">
+<script src="/site-nav.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/bundles/skinview3d.bundle.js"></script>
+<style>
+:root{
+  --bg:#0b0e14; --bg2:#111621; --panel:#151b27; --panel2:#1b2331;
+  --line:#263041; --fg:#e7edf5; --dim:#93a2b8; --muted:#65748c;
+  --acc:#6cc04a; --acc2:#e0a63a; --danger:#e05a5a; --cyan:#4db8d0;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;min-height:100vh;
+  background-image:radial-gradient(900px 500px at 80% -10%,rgba(108,192,74,.10),transparent 60%),
+                   radial-gradient(700px 400px at 0% 20%,rgba(77,184,208,.07),transparent 60%);}
+a{color:var(--cyan);text-decoration:none}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+.hero{position:relative;padding:66px 0 40px;text-align:center}
+.hero .creeper{width:100px;height:100px;margin:0 auto 16px;image-rendering:pixelated;filter:drop-shadow(0 6px 18px rgba(108,192,74,.35))}
+.hero h1{margin:0;font-size:clamp(34px,7vw,58px);letter-spacing:2px;line-height:1.1}
+.hero h1 .grad{background:linear-gradient(90deg,var(--acc),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .sub{margin:13px auto 0;color:var(--dim);max-width:640px}
+.hero .badges{margin-top:18px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.badge{font-size:12px;padding:4px 11px;border:1px solid var(--line);border-radius:20px;color:var(--dim);background:var(--panel)}
+.badge b{color:var(--acc)}
+section{margin-bottom:32px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:var(--shadow)}
+.card h2{margin:0 0 4px;font-size:20px;display:flex;align-items:center;gap:10px}
+.card h2 .dot{width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc)}
+.card .desc{color:var(--dim);font-size:13px;margin:0 0 18px}
+.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+@media(max-width:760px){.g2{grid-template-columns:1fr}}
+.status-row{display:flex;flex-wrap:wrap;gap:14px}
+.stat{flex:1;min-width:130px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat .k{color:var(--dim);font-size:12px}
+.stat .v{font-size:21px;font-weight:700;margin-top:3px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:5px 12px;border-radius:20px;font-weight:600}
+.pill.on{background:rgba(108,192,74,.15);color:var(--acc)}
+.pill.off{background:rgba(224,90,90,.15);color:var(--danger)}
+.pill .led{width:8px;height:8px;border-radius:50%;background:currentColor}
+.addr{display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin-top:10px}
+.addr .label{font-size:12px;color:var(--dim);min-width:46px}
+.addr code{flex:1;font-size:14px;word-break:break-all}
+.btn{background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn.primary{background:var(--acc);color:#0b1408;border-color:var(--acc);font-weight:700}
+.btn.primary:hover{filter:brightness(1.1);color:#0b1408}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+input{background:var(--bg2);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:10px 12px;font-size:14px;font-family:inherit}
+input:focus{outline:none;border-color:var(--acc)}
+.search{display:flex;gap:10px;flex-wrap:wrap}
+.search input{flex:1;min-width:200px}
+.plist{display:grid;gap:10px;margin-top:14px}
+.prow{display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;transition:.15s}
+.prow:hover{border-color:var(--cyan);background:var(--panel2)}
+.prow .head{width:38px;height:38px;flex:none;border-radius:7px;object-fit:cover;image-rendering:pixelated;border:1px solid var(--line);background:#101620}
+.prow .meta{flex:1;min-width:0}
+.prow .nm{font-weight:700;display:flex;align-items:center;gap:8px}
+.tag{font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--dim)}
+.tag.gm-SURVIVAL{color:var(--acc);border-color:rgba(108,192,74,.5)}
+.tag.gm-CREATIVE{color:var(--acc2);border-color:rgba(224,166,58,.5)}
+.prow .sm{color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.detail{display:none;margin-top:18px;border-top:1px solid var(--line);padding-top:18px}
+.detail.show{display:block}
+.detail .top{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.viewerbox{flex:none;text-align:center}
+.viewerbox canvas{width:240px;height:320px;border:1px solid var(--line);border-radius:12px;background:radial-gradient(circle at 50% 30%,#223047,#0d131d 70%);cursor:grab;touch-action:none}
+.viewerbox canvas:active{cursor:grabbing}
+.viewerbox .vtip{color:var(--muted);font-size:11px;margin-top:6px}
+.vctrl{display:flex;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+.vctrl button{font-size:11px;padding:4px 9px}
+.vctrl button.on{border-color:var(--acc);color:var(--acc)}
+.info{flex:1;min-width:230px}
+.kv{display:grid;grid-template-columns:82px 1fr;gap:6px 10px;font-size:14px}
+.kv .k{color:var(--dim)}
+.inv-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:5px;margin-top:14px;max-width:460px}
+.slot{aspect-ratio:1;background:var(--bg2);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--muted);position:relative;overflow:hidden}
+.slot.has{border-color:rgba(108,192,74,.45);color:var(--fg)}
+.slot .c{position:absolute;bottom:1px;right:3px;font-size:10px;color:var(--acc2);font-weight:700}
+.item-name{font-size:10px;word-break:break-all;line-height:1.15;text-align:center;padding:2px}
+.loginbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.loginbar .who{color:var(--dim);font-size:13px}
+.loginbar .who b{color:var(--cyan)}
+.hint{color:var(--muted);font-size:12px;margin-top:8px}
+.msg{margin-top:12px;font-size:13px;color:var(--dim)}
+.msg.err{color:var(--danger)} .msg.ok{color:var(--acc)}
+.empty{color:var(--muted);text-align:center;padding:24px 0}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:28px 20px 44px;border-top:1px solid var(--line);margin-top:20px}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <img class="creeper" alt="JINT" src="/avatar.png" onerror="this.style.display='none'">
+    <h1><span class="grad">JINT</span> 服务器</h1>
+    <p class="sub">一个开着死亡不掉落、Java 与基岩互通的生存世界。查状态、看玩家、翻背包——皮肤还能 3D 转动着看。</p>
+    <div class="badges">
+      <span class="badge">版本 <b>1.21+</b></span>
+      <span class="badge">Java / <b>基岩互通</b></span>
+      <span class="badge">死亡 <b>不掉落</b></span>
+      <span class="badge">离线 <b>无需正版</b></span>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2><span class="dot"></span>服务器状态</h2>
+    <p class="desc">状态来自公开探测；显示"离线"多半是无人时自动休眠，照下面地址进服即可唤醒。</p>
+    <div class="status-row">
+      <div class="stat"><div class="k">状态</div><div class="v"><span class="pill off" id="stPill"><span class="led"></span>检测中…</span></div></div>
+      <div class="stat"><div class="k">在线玩家</div><div class="v" id="stPlayers">—</div></div>
+      <div class="stat"><div class="k">版本</div><div class="v" id="stVer">—</div></div>
+      <div class="stat"><div class="k">延迟</div><div class="v" id="stPing">—</div></div>
+    </div>
+    <div class="g2" style="margin-top:16px">
+      <div class="addr"><span class="label">Java</span><code>jint.mcsh.gg:25565</code><button class="btn" data-copy="jint.mcsh.gg:25565">复制</button></div>
+      <div class="addr"><span class="label">基岩</span><code>jint.mcsh.gg:19132</code><button class="btn" data-copy="jint.mcsh.gg:19132">复制</button></div>
+    </div>
+    <div class="hint">Java：多人游戏 → 添加服务器填上面地址。基岩（手机/主机）：添加服务器填基岩地址。首次进服 Java 用 <code>/register 密码 密码</code>，之后 <code>/login 密码</code>；基岩走 Xbox 身份自动免登录。</div>
+  </section>
+
+  <section class="card">
+    <h2><span class="dot" style="background:var(--cyan);box-shadow:0 0 12px var(--cyan)"></span>玩家档案 · 3D 皮肤</h2>
+    <p class="desc">最近同步过的角色，点一下就能拖动旋转、滚轮缩放地看皮肤。</p>
+    <div class="search">
+      <input id="q" placeholder="输入游戏名，如 FeSui / fengyichen" autocomplete="off">
+      <button class="btn primary" id="btnSearch">查询玩家</button>
+      <button class="btn" id="btnRefresh">刷新列表</button>
+    </div>
+    <div class="msg" id="qmsg"></div>
+    <div class="plist" id="plist"><div class="empty">加载中 <span class="spin"></span></div></div>
+
+    <div class="detail" id="detail">
+      <div class="top">
+        <div class="viewerbox">
+          <canvas id="skinCanvas"></canvas>
+          <div class="vctrl">
+            <button class="btn on" id="btnAuto">自动旋转</button>
+            <button class="btn" id="btnIdle">待机动画</button>
+            <button class="btn" id="btnWalk">走路</button>
+            <button class="btn" id="btnReset">重置视角</button>
+          </div>
+          <div class="vtip">拖动旋转 · 滚轮缩放</div>
+        </div>
+        <div class="info">
+          <div class="kv" id="kv"></div>
+          <div class="inv-grid" id="inv"></div>
+          <div class="hint" id="invHint"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="dot" style="background:var(--acc2);box-shadow:0 0 12px var(--acc2)"></span>我的角色</h2>
+    <p class="desc">登录后自动带出你绑定的 MC 角色（凭证从本站登录态读取，不上传服务器）。</p>
+    <div class="loginbar">
+      <button class="btn primary" id="btnMine">查询我的角色</button>
+      <span class="who" id="who">检测登录态…</span>
+    </div>
+    <div class="msg" id="mmsg"></div>
+    <div class="detail" id="mineDetail">
+      <div class="top">
+        <div class="viewerbox">
+          <canvas id="mineCanvas"></canvas>
+          <div class="vtip">拖动旋转 · 滚轮缩放</div>
+        </div>
+        <div class="info">
+          <div class="kv" id="mineKv"></div>
+          <div class="inv-grid" id="mineInv"></div>
+          <div class="hint" id="mineInvHint"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>JINT 服务器 · 苦力怕的花 &nbsp;|&nbsp; <a href="/">返回主站</a></footer>
+</div>
+
+<script>
+(function(){
+'use strict';
+var JINT='https://yowwyasttkywyqgseuqz.supabase.co/functions/v1';
+var API=JINT+'/jint-api', MAPI=JINT+'/mc-api';
+var ANON='sb_publishable_j4rpi2ejPTMGxo79uaaX3g_kQYrinS4';
+var $=function(id){return document.getElementById(id)};
+var uname2id={};
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function fmtTime(t){if(!t)return '—';var d=new Date(t);return isNaN(d)?'—':d.toLocaleString('zh-CN',{hour12:false})}
+function itemName(id){return String(id||'').replace(/^minecraft:/,'')}
+
+async function get(path){
+  var r=await fetch(API+path,{headers:{'apikey':ANON}});
+  return r.json();
+}
+
+/* ---------- 3D viewer ---------- */
+function makeViewer(canvasId){
+  if(!window.skinview3d) return null;
+  try{
+    var v=new skinview3d.SkinViewer({canvas:$(canvasId),width:240,height:320});
+    v.zoom=0.9;
+    v.autoRotate=true;
+    v.autoRotateSpeed=4;
+    if(v.controls){v.controls.enableRotate=true;v.controls.enableZoom=true;v.controls.enablePan=false}
+    v.animation=new skinview3d.IdleAnimation();
+    return v;
+  }catch(e){console.warn('viewer init',e);return null}
+}
+var viewer=makeViewer('skinCanvas');
+var mineViewer=makeViewer('mineCanvas');
+
+function loadSkin(v,p){
+  if(!v||!p)return;
+  var url=p.skin_url;
+  if(url){
+    try{ v.loadSkin(url,{model:p.skin_model==='slim'?'slim':'default'}); }
+    catch(e){ console.warn('loadSkin',e); }
+  }else{
+    try{ v.loadSkin(null); }catch(e){}
+  }
+  if(p.cape_url){ try{v.loadCape(p.cape_url)}catch(e){} }
+}
+
+/* 3D 控制按钮 */
+function bindViewerCtrls(){
+  var mode='idle';
+  function setBtn(id,on){var b=$(id);if(b)b.classList.toggle('on',on)}
+  function anim(kind){
+    mode=kind;
+    setBtn('btnAuto',kind==='auto');setBtn('btnIdle',kind==='idle');setBtn('btnWalk',kind==='walk');
+    if(!viewer)return;
+    if(kind==='auto'){viewer.autoRotate=true;viewer.animation=null}
+    else if(kind==='idle'){viewer.autoRotate=false;viewer.animation=new skinview3d.IdleAnimation()}
+    else if(kind==='walk'){viewer.autoRotate=false;viewer.animation=new skinview3d.WalkingAnimation()}
+  }
+  var a=$('btnAuto'),i=$('btnIdle'),w=$('btnWalk'),r=$('btnReset');
+  if(a)a.onclick=function(){anim('auto')};
+  if(i)i.onclick=function(){anim('idle')};
+  if(w)w.onclick=function(){anim('walk')};
+  if(r)r.onclick=function(){if(!viewer)return;viewer.autoRotate=true;viewer.zoom=0.9;if(viewer.controls){viewer.controls.reset&&viewer.controls.reset()}};
+}
+bindViewerCtrls();
+
+/* ---------- 渲染 ---------- */
+function renderKv(el,p){
+  el.innerHTML=
+    '<div class="k">游戏名</div><div><b>'+esc(p.mc_name)+'</b></div>'+
+    '<div class="k">UUID</div><div style="word-break:break-all;font-size:12px">'+esc(p.mc_uuid)+'</div>'+
+    '<div class="k">模式</div><div><span class="tag gm-'+esc(p.gamemode)+'">'+esc(p.gamemode||'—')+'</span></div>'+
+    '<div class="k">维度</div><div>'+esc(p.dimension||'—')+'</div>'+
+    '<div class="k">坐标</div><div>'+(p.position?'x '+p.position.x+' · y '+p.position.y+' · z '+p.position.z:'—')+'</div>'+
+    '<div class="k">皮肤</div><div>'+(p.skin_model==='slim'?'修身 (slim)':'标准 (steve)')+'</div>'+
+    '<div class="k">同步于</div><div>'+fmtTime(p.synced_at)+'</div>';
+}
+function renderInv(el,p,hintEl){
+  var items=p.inventory||[],bySlot={};
+  items.forEach(function(it){if(it&&it.slot!=null)bySlot[it.slot]=it});
+  var h='';
+  for(var s=0;s<9;s++){
+    var it=bySlot[s];
+    if(it) h+='<div class="slot has" title="'+esc(itemName(it.id))+'"><div class="item-name">'+esc(itemName(it.id))+'</div>'+(it.count>1?'<span class="c">'+it.count+'</span>':'')+'</div>';
+    else h+='<div class="slot"></div>';
+  }
+  el.innerHTML=h;
+  if(hintEl){
+    var extra=(p.inventory||[]).filter(function(it){return it&&it.slot>=9});
+    hintEl.textContent=extra.length?('另有 '+extra.length+' 件物品在背包其他格（含护甲/末影箱另计）'):'';
+  }
+}
+function showPlayer(p){
+  renderKv($('kv'),p);renderInv($('inv'),p,$('invHint'));
+  loadSkin(viewer,p);
+  $('detail').classList.add('show');
+  $('detail').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+/* ---------- 玩家列表 ---------- */
+function headImg(p){
+  if(p.skin_url)return '<img class="head" src="'+esc(p.skin_url)+'" alt="" style="object-position:0 0;object-fit:none;width:38px;height:38px">';
+  return '<div class="head"></div>';
+}
+async function loadPlayers(){
+  var box=$('plist');box.innerHTML='<div class="empty">加载中 <span class="spin"></span></div>';
+  try{
+    var d=await get('/players?limit=50');
+    if(!d.success||!d.players.length){box.innerHTML='<div class="empty">暂无玩家数据</div>';return}
+    uname2id={};
+    box.innerHTML=d.players.map(function(p){
+      uname2id[p.mc_name.toLowerCase()]=p.mc_uuid;
+      return '<div class="prow" data-name="'+esc(p.mc_name)+'">'+headImg(p)+
+        '<div class="meta"><div class="nm">'+esc(p.mc_name)+' <span class="tag gm-'+esc(p.gamemode)+'">'+esc(p.gamemode||'')+'</span></div>'+
+        '<div class="sm">'+(p.position?'x '+p.position.x+' · z '+p.position.z:'位置未知')+' · '+fmtTime(p.synced_at)+'</div></div>'+
+        '<span style="color:var(--muted);font-size:12px">查看 ›</span></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.prow'),function(row){
+      row.onclick=function(){queryName(row.getAttribute('data-name'))};
+    });
+  }catch(e){box.innerHTML='<div class="empty msg err">加载失败：'+esc(e.message)+'</div>'}
+}
+async function queryName(name){
+  name=(name||'').trim();if(!name){$('qmsg').className='msg err';$('qmsg').textContent='请输入游戏名';return}
+  $('qmsg').className='msg';$('qmsg').innerHTML='查询中 <span class="spin"></span>';
+  try{
+    var d=await get('/player?name='+encodeURIComponent(name));
+    if(!d.success){$('qmsg').className='msg err';$('qmsg').textContent=d.error||'未找到';$('detail').classList.remove('show');return}
+    $('qmsg').className='msg ok';$('qmsg').textContent='已找到 '+d.player.mc_name;
+    showPlayer(d.player);
+  }catch(e){$('qmsg').className='msg err';$('qmsg').textContent='查询失败：'+e.message}
+}
+
+/* ---------- 我的角色 ---------- */
+function feToken(){
+  try{return localStorage.getItem('fe_token')||''}catch(e){return ''}
+}
+async function mine(){
+  var tk=feToken(),msg=$('mmsg');
+  if(!tk){msg.className='msg err';msg.innerHTML='没读到登录态。请先 <a href="/login/">登录</a>，再回来查询。';return}
+  msg.className='msg';msg.innerHTML='查询中 <span class="spin"></span>';
+  try{
+    var r=await fetch(MAPI+'/query',{method:'POST',headers:{'Content-Type':'application/json','apikey':ANON,'Authorization':'Bearer '+tk},body:'{}'});
+    var d=await r.json();
+    if(!d.success){msg.className='msg err';msg.textContent=d.error||'查询失败（登录态可能过期，请重新登录）';return}
+    var name=d.binding&&d.binding.mc_name;
+    msg.className='msg ok';msg.textContent='已绑定：'+(name||'—');
+    // /query 返回 base64 skin，转成 skin_url 供 3D 用
+    var p=d.player||{
+      mc_name:name, mc_uuid:d.binding&&d.binding.mc_uuid, gamemode:d.gamemode, dimension:d.dimension,
+      position:d.position, inventory:d.inventory||[], skin:d.skin, synced_at:d.synced_at,
+      skin_url:toSkinUrl(d.skin), skin_model:toSkinModel(d.skin)
+    };
+    renderKv($('mineKv'),p);renderInv($('mineInv'),p,$('mineInvHint'));
+    loadSkin(mineViewer,p);
+    $('mineDetail').classList.add('show');
+  }catch(e){msg.className='msg err';msg.textContent='查询失败：'+e.message}
+}
+function toSkinUrl(b64){
+  if(!b64)return null;
+  try{var pad=b64.length%4?'='.repeat(4-b64.length%4):'';var o=JSON.parse(atob(b64.replace(/-/g,'+').replace(/_/g,'/')+pad));return o.textures&&o.textures.SKIN&&o.textures.SKIN.url||null}catch(e){return null}
+}
+function toSkinModel(b64){
+  if(!b64)return 'steve';
+  try{var pad=b64.length%4?'='.repeat(4-b64.length%4):'';var o=JSON.parse(atob(b64.replace(/-/g,'+').replace(/_/g,'/')+pad));return (o.textures&&o.textures.SKIN&&o.textures.SKIN.metadata&&o.textures.SKIN.metadata.model)==='slim'?'slim':'steve'}catch(e){return 'steve'}
+}
+
+/* ---------- 状态 ---------- */
+async function loadStatus(){
+  try{
+    var d=await get('/status');
+    var on=!!d.online;
+    var pill=$('stPill');
+    pill.className='pill '+(on?'on':'off');
+    pill.innerHTML='<span class="led"></span>'+(on?'在线':'休眠');
+    $('stPlayers').textContent=(d.players||0)+' / '+(d.max_players||20);
+    $('stVer').textContent=d.version||'1.21+';
+    $('stPing').textContent=(d.latency_ms&&d.latency_ms!==false)?d.latency_ms+' ms':'—';
+  }catch(e){var p=$('stPill');p.className='pill off';p.innerHTML='<span class="led"></span>检测失败'}
+}
+
+/* ---------- 事件 ---------- */
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-copy]');
+  if(!b)return;
+  var t=b.getAttribute('data-copy');
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){var o=b.textContent;b.textContent='已复制';setTimeout(function(){b.textContent=o},1400)})}
+  else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');b.textContent='已复制'}catch(x){}document.body.removeChild(ta)}
+});
+$('btnSearch').onclick=function(){queryName($('q').value)};
+$('q').addEventListener('keydown',function(e){if(e.key==='Enter')queryName($('q').value)});
+$('btnRefresh').onclick=loadPlayers;
+$('btnMine').onclick=mine;
+
+/* 登录态提示 */
+(function(){
+  var tk=feToken();
+  $('who').innerHTML=tk?'检测到登录态 <b>已就绪</b>':'未登录 · <a href="/login/">去登录</a>';
+  if(window.__fsTicketReady){window.__fsTicketReady.then(function(ok){if(ok)$('who').innerHTML='检测到登录态 <b>已就绪</b>'})}
+})();
+
+/* 启动 */
+loadStatus();loadPlayers();
+})();
+</script>
+</body>
+</html>
