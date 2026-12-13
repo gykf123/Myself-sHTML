@@ -294,9 +294,10 @@ async function loadPlayers(){
   var box=$('plist');box.innerHTML='<div class="empty">加载中 <span class="spin"></span></div>';
   try{
     var d=await get('/players?limit=50');
-    if(!d.success||!d.players.length){box.innerHTML='<div class="empty">暂无玩家数据</div>';return}
+    var players=d.players||[];
+    if(!d.success||!players.length){box.innerHTML='<div class="empty">暂无玩家数据</div>';return}
     uname2id={};
-    box.innerHTML=d.players.map(function(p){
+    box.innerHTML=players.map(function(p){
       uname2id[p.mc_name.toLowerCase()]=p.mc_uuid;
       return '<div class="prow" data-name="'+esc(p.mc_name)+'">'+headImg(p)+
         '<div class="meta"><div class="nm">'+esc(p.mc_name)+' <span class="tag gm-'+esc(p.gamemode)+'">'+esc(p.gamemode||'')+'</span></div>'+
