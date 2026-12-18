@@ -143,6 +143,24 @@ footer a{color:var(--cyan)}
 .qq-box .qt .l{color:var(--dim);font-size:12px}
 .qq-box .qt .n{font-size:19px;font-weight:800;letter-spacing:1px;color:var(--fg)}
 .qq-box .btn.primary{white-space:nowrap}
+/* 账号操作：绑定 / 换皮肤 / 请求 */
+.acct-ops{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.op-block{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:14px}
+.op-title{font-weight:700;font-size:14px;margin-bottom:6px;color:var(--fg)}
+.op-block .search{margin:8px 0}
+.op-block .search input[type=file]{padding:6px;font-size:12px}
+.opt-row{display:flex;gap:18px;font-size:13px;color:var(--dim);margin-top:6px}
+.opt-row label{cursor:pointer;display:flex;align-items:center;gap:5px}
+.req-list{margin:8px 0;display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto}
+.req-row{display:flex;align-items:center;gap:8px;font-size:12px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.req-row .st{font-weight:700;white-space:nowrap}
+.req-row .st.pending{color:var(--acc2)}
+.req-row .st.processing{color:var(--cyan)}
+.req-row .st.done{color:#5ecb8a}
+.req-row .st.failed{color:#e06c6c}
+.req-row .rname{font-weight:600;color:var(--fg)}
+.req-row .rmsg{color:var(--dim);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dim{color:var(--dim)}
 </style>
 </head>
 <body>
@@ -241,6 +259,39 @@ footer a{color:var(--cyan)}
       <span class="who" id="who">检测登录态…</span>
     </div>
     <div class="msg" id="mmsg"></div>
+    <div class="acct-ops" id="acctOps">
+      <div class="op-block">
+        <div class="op-title">绑定 / 重新绑定 MC 角色</div>
+        <div class="hint">填写游戏内密码验证角色所有权，服务器上线后自动核验（密码只用于这次验证，不留存）。</div>
+        <div class="search">
+          <input id="bindName" placeholder="MC 游戏名" autocomplete="off">
+          <input id="bindPass" type="password" placeholder="游戏内密码" autocomplete="off">
+          <button class="btn primary" id="btnBind">提交绑定</button>
+        </div>
+      </div>
+      <div class="op-block">
+        <div class="op-title">换皮肤</div>
+        <div class="hint">需要先绑定角色。可上传自己的 PNG（64×64 或 64×128），或填 LittleSkin 角色名直接用那边的皮肤。</div>
+        <div class="search">
+          <input type="file" id="skinFile" accept="image/png" style="max-width:220px">
+          <button class="btn" id="btnUploadSkin">上传 PNG</button>
+        </div>
+        <div class="search">
+          <input id="lsName" placeholder="LittleSkin 角色名（可选）" autocomplete="off">
+          <button class="btn" id="btnLittleSkin">用 LittleSkin 皮肤</button>
+        </div>
+        <div class="opt-row">
+          <label><input type="radio" name="skinModel" value="steve" checked> 标准 Steve</label>
+          <label><input type="radio" name="skinModel" value="slim"> 修身 Slim</label>
+        </div>
+      </div>
+      <div class="op-block">
+        <div class="op-title">我的请求</div>
+        <div class="hint" id="reqHint">服务器休眠时请求会先暂存，上线后自动处理并清除。</div>
+        <div id="reqList" class="req-list"><span class="dim">点「刷新请求」查看</span></div>
+        <button class="btn" id="btnReq">刷新请求</button>
+      </div>
+    </div>
     <div class="detail" id="mineDetail">
       <div class="top">
         <div class="viewerbox">
@@ -296,7 +347,8 @@ footer a{color:var(--cyan)}
       <details><summary>Java 端注册了密码，忘了怎么办？</summary><div class="a">目前没有自助改密入口。记不记得 Serversee 登录态都可以在上面「我的角色」查到自己的绑定信息；实在想不起来，找服主重置。基岩端走 Xbox 身份，不需要密码。</div></details>
       <details><summary>为什么我基岩端不用输入密码？</summary><div class="a">基岩端通过 Geyser / Floodgate 用你的 Xbox 身份自动登录，这是互通的正常表现，不是异常，也不用再执行 <code>/login</code>。</div></details>
       <details><summary>玩家列表里为什么查不到我？</summary><div class="a">列表只显示「已经同步过数据且有皮肤」的角色。新号或测试空号不会立刻出现，等你的背包数据同步一次后就会有了。你也可以直接用上面「查询玩家」按名字精确查。</div></details>
-      <details><summary>皮肤是怎么来的？能换吗？</summary><div class="a">离线账号本身没有正版皮肤，本站通过 LittleSkin 按游戏名补齐；没上传的会用一个兜底皮肤。想换皮肤，去 LittleSkin 上传你游戏名对应的角色皮肤即可，同步后会更新。</div></details>
+      <details><summary>皮肤是怎么来的？能换吗？</summary><div class="a">离线账号本身没有正版皮肤，本站通过 LittleSkin 按游戏名补齐；没上传的会用一个兜底皮肤。想换皮肤：登录后在「我的角色」里既能上传自己的 PNG，也能填 LittleSkin 角色名直接套用那边的皮肤。请求会先暂存，服务器上线后自动生效。</div></details>
+      <details><summary>绑定为什么要填游戏内密码？安全吗？</summary><div class="a">防止别人冒用你的游戏名绑定。密码只在服务器上线时由插件调用 AuthMe 做一次校验，通过后立即丢弃、不留存；服务器休眠时请求暂存云端，处理完就删除。只是绑定验证用，不会改你的游戏密码。</div></details>
       <details><summary>查背包 / 查皮肤会泄露我的位置吗？</summary><div class="a">不会。上面玩家档案、玩家列表走的是<b>公开无鉴权接口</b>，刻意<b>不含坐标</b>（x/y/z）。只有你自己登录后用「我的角色」查询，才可能看到自己的位置，别人看不到。</div></details>
       <details><summary>延迟有点高，正常吗？</summary><div class="a">服务器在境外，国内直连有延迟是正常的。状态卡片里的延迟只是探测值，实际手感看你自己网络；卡顿时换个网络时段再试。</div></details>
     </div>
@@ -532,6 +584,108 @@ function toSkinModel(b64){
   try{var pad=b64.length%4?'='.repeat(4-b64.length%4):'';var o=JSON.parse(atob(b64.replace(/-/g,'+').replace(/_/g,'/')+pad));return (o.textures&&o.textures.SKIN&&o.textures.SKIN.metadata&&o.textures.SKIN.metadata.model)==='slim'?'slim':'steve'}catch(e){return 'steve'}
 }
 
+/* ---------- 账号操作：绑定 / 换皮肤 / 请求 ---------- */
+var SUPA='https://yowwyasttkywyqgseuqz.supabase.co';
+function acctMsg(t,ok){var m=$('mmsg');m.className='msg '+(ok===true?'ok':ok===false?'err':'');m.innerHTML=t}
+function needLogin(){var tk=feToken();if(!tk){acctMsg('请先 <a href="/login/">登录</a> 沸水账号再操作。',false);return null}return tk}
+
+// 提交请求到队列（kind=bind / set_skin）
+async function submitRequest(payload,label){
+  var tk=needLogin();if(!tk)return null;
+  var r=await fetch(MAPI+'/request',{method:'POST',headers:{'Content-Type':'application/json','apikey':ANON,'Authorization':'Bearer '+tk},body:JSON.stringify(payload)});
+  var d=await r.json();
+  if(!d.success){acctMsg(label+'失败：'+(d.error||'未知错误'),false);return null}
+  acctMsg(label+'已提交，服务器上线后自动处理。可到「我的请求」查看进度。',true);
+  loadRequests();
+  return d;
+}
+
+async function submitBind(){
+  var name=$('bindName').value.trim(),pass=$('bindPass').value;
+  if(!name||!pass){acctMsg('请填游戏名和游戏内密码。',false);return}
+  await submitRequest({kind:'bind',mc_name:name,password:pass},'绑定请求');
+  $('bindPass').value='';
+}
+
+// 把 PNG 上传到 Supabase Storage，返回公开 URL
+async function uploadPngToStorage(file,uuid){
+  var ext=(file.name.split('.').pop()||'png').toLowerCase().replace(/[^a-z0-9]/g,'');
+  var path='mc-skins/'+uuid+'_'+Date.now()+'.'+ext;
+  var r=await fetch(SUPA+'/storage/v1/object/uploads/'+path,{
+    method:'POST',headers:{'apikey':ANON,'Authorization':'Bearer '+ANON,'Content-Type':file.type||'image/png','x-upsert':'true'},
+    body:file
+  });
+  if(!r.ok){var e=await r.text();throw new Error('图片上传失败 '+r.status+' '+e.slice(0,120))}
+  return SUPA+'/storage/v1/object/public/uploads/'+path;
+}
+
+// 构造 Mojang/Yggdrasil 风格的 base64 textures value
+function makeTexturesValue(name,uuid,skinUrl,model){
+  var tex={timestamp:Date.now(),profileId:(uuid||'').replace(/-/g,''),profileName:name,textures:{SKIN:{url:skinUrl}}};
+  if(model==='slim')tex.textures.SKIN.metadata={model:'slim'};
+  var json=JSON.stringify(tex);
+  return btoa(unescape(encodeURIComponent(json)));
+}
+function curModel(){var el=document.querySelector('input[name=skinModel]:checked');return el?el.value:'steve'}
+
+async function uploadSkin(){
+  var tk=needLogin();if(!tk)return;
+  var file=$('skinFile').files[0];
+  if(!file){acctMsg('请先选择 PNG 文件。',false);return}
+  // 从绑定信息拿 mc_name / uuid
+  var r=await fetch(MAPI+'/query',{method:'POST',headers:{'Content-Type':'application/json','apikey':ANON,'Authorization':'Bearer '+tk},body:'{}'});
+  var d=await r.json();
+  if(!d.success||!d.binding){acctMsg('请先绑定 MC 角色，再换皮肤。',false);return}
+  var name=d.binding.mc_name,uuid=d.binding.mc_uuid;
+  acctMsg('上传图片中…');
+  try{
+    var url=await uploadPngToStorage(file,uuid||name);
+    var value=makeTexturesValue(name,uuid,url,curModel());
+    await submitRequest({kind:'set_skin',mc_name:name,skin:value,skin_signature:''},'换皮肤请求');
+  }catch(e){acctMsg('换皮肤失败：'+e.message,false)}
+}
+
+async function useLittleSkin(){
+  var tk=needLogin();if(!tk)return;
+  var ls=$('lsName').value.trim();
+  if(!ls){acctMsg('请填 LittleSkin 角色名。',false);return}
+  // 先查绑定确认这是本人的号
+  var r=await fetch(MAPI+'/query',{method:'POST',headers:{'Content-Type':'application/json','apikey':ANON,'Authorization':'Bearer '+tk},body:'{}'});
+  var d=await r.json();
+  if(!d.success||!d.binding){acctMsg('请先绑定 MC 角色，再换皮肤。',false);return}
+  var name=d.binding.mc_name,uuid=d.binding.mc_uuid;
+  acctMsg('从 LittleSkin 读取皮肤中…');
+  try{
+    // 走后端自身的查询（浏览器直连 LittleSkin 有 CORS），用查询玩家接口拿已解析的 skin
+    var pr=await fetch(API+'/player?name='+encodeURIComponent(ls),{headers:{'apikey':ANON}});
+    var pd=await pr.json();
+    var value=pd.player&&pd.player.skin;
+    if(!value){acctMsg('LittleSkin 上没找到角色 '+esc(ls)+' 的皮肤，或该角色未设置皮肤。',false);return}
+    var model=pd.player.skin_model||curModel();
+    await submitRequest({kind:'set_skin',mc_name:name,skin:value,skin_signature:pd.player.skin_signature||''},'换皮肤请求');
+  }catch(e){acctMsg('读取 LittleSkin 皮肤失败：'+e.message,false)}
+}
+
+async function loadRequests(){
+  var tk=needLogin();if(!tk)return;
+  var box=$('reqList');box.innerHTML='<span class="dim">加载中…</span>';
+  try{
+    var r=await fetch(MAPI+'/requests',{method:'POST',headers:{'Content-Type':'application/json','apikey':ANON,'Authorization':'Bearer '+tk},body:'{}'});
+    var d=await r.json();
+    if(!d.success){box.innerHTML='<span class="dim">'+esc(d.error||'加载失败')+'</span>';return}
+    var rs=d.requests||[];
+    if(!rs.length){box.innerHTML='<span class="dim">暂无请求</span>';return}
+    var label={bind:'绑定',set_skin:'换皮肤'};
+    var stlabel={pending:'等待服务器',processing:'处理中',done:'已完成',failed:'失败'};
+    box.innerHTML=rs.map(function(x){
+      var msg=(x.result&&x.result.message)||'';
+      return '<div class="req-row"><span class="st '+esc(x.status)+'">'+esc(stlabel[x.status]||x.status)+'</span>'+
+        '<span class="rname">'+esc(label[x.kind]||x.kind)+' · '+esc(x.mc_name)+'</span>'+
+        '<span class="rmsg" title="'+esc(msg)+'">'+esc(msg||fmtTime(x.created_at))+'</span></div>';
+    }).join('');
+  }catch(e){box.innerHTML='<span class="dim">加载失败</span>'}
+}
+
 /* ---------- 状态 ---------- */
 async function loadStatus(){
   try{
@@ -558,6 +712,10 @@ $('btnSearch').onclick=function(){queryName($('q').value)};
 $('q').addEventListener('keydown',function(e){if(e.key==='Enter')queryName($('q').value)});
 $('btnRefresh').onclick=loadPlayers;
 $('btnMine').onclick=mine;
+$('btnBind').onclick=submitBind;
+$('btnUploadSkin').onclick=uploadSkin;
+$('btnLittleSkin').onclick=useLittleSkin;
+$('btnReq').onclick=loadRequests;
 
 /* 回到顶部 */
 (function(){
@@ -571,7 +729,8 @@ $('btnMine').onclick=mine;
 (function(){
   var tk=feToken();
   $('who').innerHTML=tk?'检测到登录态 <b>已就绪</b>':'未登录 · <a href="/login/">去登录</a>';
-  if(window.__fsTicketReady){window.__fsTicketReady.then(function(ok){if(ok)$('who').innerHTML='检测到登录态 <b>已就绪</b>'})}
+  if(tk)loadRequests();
+  if(window.__fsTicketReady){window.__fsTicketReady.then(function(ok){if(ok){$('who').innerHTML='检测到登录态 <b>已就绪</b>';loadRequests()}})}
 })();
 
 /* ---------- 玩家榜 ---------- */
