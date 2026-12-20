@@ -883,3 +883,14 @@
 - **未完成 / 待续**：区块渲染端到端未跑通——服务端休眠制导致 finish_config 后进 play 常无 chunk 包，4 次抓取都空。`playChunk` 的 26.x section 格式（blockCount+bits+palette+packed longs）是按 1.20.2+ 通用格式写的，已有 dumpHead 探针但没抓到真实 chunk 字节验证。下次若服务器稳定，用 `/tmp/grabdump3.py` 抓 `DUMP@` 行核对 Login/Chunk 头部再精修。
 - **验证**：`node --check mc-java.js` 通过；registry 32 项全部解析成功、进 play、静态色表加载；本地 8081 mcprobe/白名单/WS ping 早前已过。
 - **公告仍未发**：本环境无 Supabase 管理员凭据；留言板汇报后标注凭据恢复需补发。
+
+### 2026-12-12 补记（chunk 解析 + 推送）
+- **chunk 格式按 1.21.5+ 改正**（commit 505249f）：查 minecraft-data 1.21.9 protocol.json + wiki 确认：① heightmap 从 NBT 改为 `varint count + [{type varint, data: varint n + i64[]}]`，旧代码 `readNbt` 读它必然错位；② section 新增 `fluidCount varint`；③ packed longs 公式从 `ceil(4096*bits/64)` 改为 `ceil(4096/floor(64/bits))`（1.21.5 起，prismarine 同款）；④ section 后跟 biome 调色板容器（已加跳过，bits=0 时读 1 个 varint 单值）。26.3 实测 chunk 包 `cx=2 cz=-42 dataLen=18768`，能分出 18 个 section，但离线验证脚本在 offset 166 处读到 bits=17 异常值——**section 边界仍有偏差，区块渲染尚未端到端验证通过**，等服务器稳定时抓 `chunkdata.bin` 穷举 section 头格式再校准（服务器休眠制 + 反复 join 会触发限流，别硬试）。
+- **push 冲突处理**：远端不断有 bot-keepalive / 主站 MC 绑定提交（28eb689/1cfb6b5 等），push 被拒时按 `git fetch → stash 运行时数据 → rebase origin/main → push → stash pop` 处理，从不用 --force；rebase 用 `-c user.name/user.email` 临时身份。
+
+### 2026-12-20 补记（起床战争 4 项修复）
+- **BW 固定白天不刷怪**：`frame()` 里 `tod` 推进加 `if (!BW.on)` 条件（普通世界照常昼夜）；`bwEnter()` 把 `tod=0.25` 并清空本地 `mobs` 与 `NET.mobNet`；`updateMobs()` 首行 `if (BW.on) return;`；`netApplyMobs()` 首行 `if (BW.on) return;`。
+- **怪物各类型真模型**：新增 `mobMatCache/mobMatOf/mobPart/buildMobModel(kind,T)`，按 zombie/skeleton/creeper/spider/cave/slime 用单位盒拼装（部件 5~12 个，脚底 minY=0）；`createMob()` 改为 `scene.add(buildMobModel(...))`，受击缩放/朝向仍用 Group 整体属性。调试接口加 `__mc.mobModel(kind)`、`__mc.placeCd()`。
+- **原地往上搭高不再向前**：`桥接落点()` 加 `横移 = hypot(P.vel.x,P.vel.z) > 1.5`；低头且未横移时只给脚正下方 `floor(py+0.02)-1` 那一格，不再追加前方两格；站立低头无落点（返回 null，`placeBlock` 走命中判定被「挡自己」拦下，不放错位置）。跳跃腾空时落点为脚正下方那格，可一级级柱跳。
+- **跑搭跟得上疾跑**：`placeBlock()` 末尾 `placeCooldown = 用站位 ? 0.08 : PLACE_COOLDOWN`（跑搭 7 格/秒≈0.14s 一格，0.08 足够；普通放置仍 0.2）。
+- **验证**：`node --check game.js` 通过；Playwright(xvfb+SwiftShader) 端到端实测：普通世界 tod 0.100→0.103；BW 中 tod 恒 0.25、2.5s 后 mobs=0；6 种怪模型部件/尺寸正确；低头站立 bridgeTarget=null 且不放块、跳跃放块落在脚正下方（fwd 为 0）、连升两级成功；站位搭桥放置后 `placeCd=0.08`、立刻再放被挡、0.5s 后可继续铺。`index.html` 版本号升 `game.js?v=20261205v`。

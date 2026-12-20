@@ -2077,11 +2077,25 @@
     if (by === null) by = Math.floor(py + 0.02) - 1;
     var list = [];
     var d = aimDir();
-    // 低头看脚下：补正脚下那格（跑跳搭急停 / 原地垫高）
-    if (d.y < -0.45) list.push([bx, by, bz]);
-    // 主方向前方一格、两格：站位搭桥的常规落点
-    list.push([bx + sx, by, bz + sz]);
-    list.push([bx + sx * 2, by, bz + sz * 2]);
+    // 横向在移动才叫「跑搭/跑跳搭」；原地站着/原地跳起是「往上搭高」
+    var 横移 = Math.hypot(P.vel.x, P.vel.z) > 1.5;
+    if (d.y < -0.45) {
+      if (!横移) {
+        // 原地低头（往上搭高 / 垫脚）：目标就是脚正下方那一格。
+        // 之前用的是支撑层 by（被踩着的那个方块），已被占用 → 被跳过 → 只好往前面搭。
+        // 跳起来腾空时 floor(py+0.02)-1 正好是刚离开的格子，放这里就能踩上去一级级长高。
+        var fy = Math.floor(py + 0.02) - 1;
+        list.push([bx, fy, bz]);
+      } else {
+        // 跑跳搭低头急停：补脚下同层那格（桥面层）
+        list.push([bx, by, bz]);
+      }
+    }
+    if (横移 || d.y >= -0.45) {
+      // 主方向前方一格、两格：站位搭桥的常规落点
+      list.push([bx + sx, by, bz + sz]);
+      list.push([bx + sx * 2, by, bz + sz * 2]);
+    }
     // 腾空跑跳搭：玩家已飞出平台，前方一格的六邻域可能全是空气。
     // 基岩版此时允许「只要身后一格同层有方块」就落块，相当于从平台边缘继续往前接。
     var 身后支撑 = getBlock(bx - sx, by, bz - sz) || getBlock(bx, by, bz);
@@ -2538,7 +2552,9 @@
     placeCount++;
     saveDirty = true;
     renderHotbar();
-    placeCooldown = PLACE_COOLDOWN;
+    // 跑搭/跑跳搭时铺块要跟得上疾跑（7 格/秒 ≈ 0.14s 一格）：站位搭桥把冷却压到 0.08s，
+    // 普通放置仍是 0.2s（原版按住右键 4 tick 一块）。之前统一 0.2s 只能铺 5 格/秒，跑一会就踩空。
+    placeCooldown = 用站位 ? 0.08 : PLACE_COOLDOWN;
     swing();
     sfx(480, 0.05, 'triangle', 0.07);
     vibrate(8);
@@ -2697,23 +2713,95 @@
     creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 5, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f' }
   };
 
+  var mobMatCache = {};
+  function mobMatOf(color, opacity) {
+    var key = color + '|' + (opacity || 1);
+    if (!mobMatCache[key]) {
+      var m = new THREE.MeshLambertMaterial({ color: color });
+      if (opacity && opacity < 1) { m.transparent = true; m.opacity = opacity; }
+      mobMatCache[key] = m;
+    }
+    return mobMatCache[key];
+  }
+  // 往 group 里加一块实心方块（单位盒缩放），x/y/z 是块中心；脚底在 y=0，正面朝 +Z
+  function mobPart(g, w, h, d, x, y, z, color, opacity) {
+    var mat = (color && color.isMaterial) ? color : mobMatOf(color, opacity);
+    var mesh = new THREE.Mesh(mobGeo, mat);
+    mesh.scale.set(w, h, d);
+    mesh.position.set(x, y, z);
+    g.add(mesh);
+    return mesh;
+  }
+
+  // 按种类搭真正的模型（之前所有怪都是「一个盒子+眼睛+嘴」，看起来全是史莱姆）
+  function buildMobModel(kind, T) {
+    var g = new THREE.Group();
+    var c = T.color;
+    if (kind === 'zombie') {
+      // 绿皮、蓝裤、两条前伸的手臂
+      mobPart(g, 0.2, 0.36, 0.2, -0.12, 0.18, 0, 0x2f3566);
+      mobPart(g, 0.2, 0.36, 0.2, 0.12, 0.18, 0, 0x2f3566);
+      mobPart(g, 0.44, 0.38, 0.26, 0, 0.55, 0, 0x3a7a8a);
+      mobPart(g, 0.14, 0.14, 0.44, -0.3, 0.66, 0.22, c);
+      mobPart(g, 0.14, 0.14, 0.44, 0.3, 0.66, 0.22, c);
+      mobPart(g, 0.36, 0.36, 0.36, 0, 0.92, 0, c);
+      mobPart(g, 0.1, 0.07, 0.04, -0.09, 0.95, 0.185, eyeMat);
+      mobPart(g, 0.1, 0.07, 0.04, 0.09, 0.95, 0.185, eyeMat);
+    } else if (kind === 'skeleton') {
+      // 细白骨，手里拿个弓
+      mobPart(g, 0.11, 0.4, 0.11, -0.1, 0.2, 0, c);
+      mobPart(g, 0.11, 0.4, 0.11, 0.1, 0.2, 0, c);
+      mobPart(g, 0.3, 0.34, 0.16, 0, 0.57, 0, c);
+      mobPart(g, 0.07, 0.34, 0.07, -0.22, 0.56, 0, c);
+      mobPart(g, 0.07, 0.34, 0.07, 0.22, 0.56, 0, c);
+      mobPart(g, 0.32, 0.32, 0.32, 0, 0.9, 0, c);
+      mobPart(g, 0.09, 0.08, 0.04, -0.08, 0.93, 0.165, eyeMat);
+      mobPart(g, 0.09, 0.08, 0.04, 0.08, 0.93, 0.165, eyeMat);
+      var bow = mobPart(g, 0.06, 0.5, 0.06, 0.28, 0.55, 0.2, 0x7a5a2a);
+      bow.rotation.x = 0.4;
+    } else if (kind === 'creeper') {
+      // 四短腿 + 高身子 + 苦力怕脸
+      mobPart(g, 0.2, 0.24, 0.2, -0.16, 0.12, -0.14, 0x4a8a28);
+      mobPart(g, 0.2, 0.24, 0.2, 0.16, 0.12, -0.14, 0x4a8a28);
+      mobPart(g, 0.2, 0.24, 0.2, -0.16, 0.12, 0.14, 0x4a8a28);
+      mobPart(g, 0.2, 0.24, 0.2, 0.16, 0.12, 0.14, 0x4a8a28);
+      mobPart(g, 0.46, 0.46, 0.3, 0, 0.47, 0, c);
+      mobPart(g, 0.46, 0.42, 0.42, 0, 0.91, 0, c);
+      mobPart(g, 0.12, 0.12, 0.04, -0.11, 0.97, 0.22, eyeMat);
+      mobPart(g, 0.12, 0.12, 0.04, 0.11, 0.97, 0.22, eyeMat);
+      mobPart(g, 0.16, 0.14, 0.04, 0, 0.88, 0.22, eyeMat);
+      mobPart(g, 0.12, 0.1, 0.04, 0, 0.81, 0.22, eyeMat);
+    } else if (kind === 'spider' || kind === 'cave') {
+      // 蜘蛛 / 洞穴蜘蛛：8 条腿 + 前后两段身子
+      var bodyC = kind === 'cave' ? 0x5a4a8a : 0x4a3628;
+      var headC = kind === 'cave' ? 0x6a5aa0 : 0x5a4636;
+      var legC  = kind === 'cave' ? 0x3a2f5f : 0x3a2a20;
+      mobPart(g, 0.56, 0.38, 0.52, 0, 0.33, -0.17, bodyC);
+      mobPart(g, 0.36, 0.3, 0.32, 0, 0.29, 0.33, headC);
+      mobPart(g, 0.08, 0.06, 0.04, -0.1, 0.33, 0.5, 0xd0342e);
+      mobPart(g, 0.08, 0.06, 0.04, 0.1, 0.33, 0.5, 0xd0342e);
+      for (var i = 0; i < 4; i++) {
+        var lz = -0.32 + i * 0.18;
+        var la = mobPart(g, 0.5, 0.14, 0.07, -0.44, 0.07, lz, legC);
+        la.rotation.y = 0.35;
+        var lb = mobPart(g, 0.5, 0.14, 0.07, 0.44, 0.07, lz, legC);
+        lb.rotation.y = -0.35;
+      }
+    } else {
+      // 史莱姆：半透明外皮 + 深色内核
+      mobPart(g, T.sx, T.sy, T.sz, 0, T.by, 0, c, 0.72);
+      mobPart(g, T.sx * 0.5, T.sy * 0.5, T.sz * 0.5, 0, T.by * 0.86, 0, 0x3f8f2a, 0.95);
+      mobPart(g, 0.12, 0.12, 0.05, -0.17, T.ey, T.ez + 0.03, eyeMat);
+      mobPart(g, 0.12, 0.12, 0.05, 0.17, T.ey, T.ez + 0.03, eyeMat);
+      mobPart(g, 0.14, 0.05, 0.05, 0, T.my, T.ez + 0.03, eyeMat);
+    }
+    return g;
+  }
+
   function createMob(x, y, z, kind) {
     if (!MOB_TYPES[kind]) kind = 'slime';   // 联机收到未知 kind 时安全回退
     var T = MOB_TYPES[kind];
-    var g = new THREE.Group();
-    var body = new THREE.Mesh(mobGeo, new THREE.MeshLambertMaterial({ color: T.color }));
-    body.scale.set(T.sx, T.sy, T.sz);
-    body.position.y = T.by;
-    g.add(body);
-    var eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.19, T.ey, T.ez);
-    g.add(eyeL);
-    var eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.19, T.ey, T.ez);
-    g.add(eyeR);
-    var mouth = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), eyeMat);
-    mouth.position.set(0, T.my, T.ez);
-    g.add(mouth);
+    var g = buildMobModel(kind, T);
     g.position.set(x, y, z);
     scene.add(g);
     return {
@@ -2780,6 +2868,8 @@
   }
 
   function updateMobs(dt) {
+    // 起床战争是固定白天的竞技场：不刷怪，已有怪也由 bwEnter 清掉
+    if (BW.on) return;
     // 客机：怪物由房主统一模拟，本地只做插值渲染
     if (NET.on && !NET.host) { netUpdateMobs(dt); return; }
     mobTimer -= dt;
@@ -5543,6 +5633,13 @@
     BW.on = true;
     bwShopButton(true);
     BW.team = NET.myId % 2;              // 0 红队，1 蓝队
+    // 起床战争是固定白天的竞技场：锁定正午，不跑昼夜，也不刷怪
+    tod = 0.25;
+    applyTime();
+    for (var mi = mobs.length - 1; mi >= 0; mi--) { scene.remove(mobs[mi].obj); }
+    mobs.length = 0;
+    NET.mobNet.forEach(function (m) { scene.remove(m.obj); });
+    NET.mobNet.clear();
     // 存一份进场前的背包，退出时还原；进场后一律用竞技场专属装备
     BW.savedBag = 背包数据();
     bwRestart(true);                     // 首次进场也走统一重置流程
@@ -6081,6 +6178,8 @@
   }
 
   function netApplyMobs(list) {
+    // 起床战争是固定白天的竞技场：联网同步来的怪一律不落地
+    if (BW.on) return;
     var seen = {};
     for (var i = 0; i < list.length; i++) {
       var e = list[i], nid = e[0];
@@ -6601,8 +6700,11 @@
     updateParticles(dt);
     bwTick(dt);   // 起床战争：资源点收集
     // 昼夜：死亡时时间也继续走，重生后不会停在原地
-    tod = (tod + dt / DAY_LEN) % 1;
-    applyTime();
+    // 起床战争是固定白天的竞技场，不跑昼夜（进入时 bwEnter 已把 tod 设成正午并 applyTime）
+    if (!BW.on) {
+      tod = (tod + dt / DAY_LEN) % 1;
+      applyTime();
+    }
     if (NET.on) {
       netUpdateAvatars(dt);
       NET.stT -= dt;
@@ -6875,6 +6977,7 @@
     hotbar: function (i) { hotbarIndex = i; renderHotbar(); },
     give: function (id, n) { addItem(id, n || 1); renderHotbar(); },
     place: function () { return placeBlock(); },
+    placeCd: function () { return placeCooldown; },
     // 调试用：把准星指向某格方块的正中心再挖/放，绕开视角瞄准的误差
     aimAt: function (x, y, z) {
       // 调试射线：第一人称下 currentHit 从 camera.position 发出，先把相机同步到玩家眼睛，
@@ -6930,6 +7033,18 @@
       fallStartY = null; jumpStarted = false;   // 传送不算摔落
     },
     mobs: function () { return mobs.map(function (m) { return [m.pos.x, m.pos.y, m.pos.z, m.hp]; }); },
+    // 调试/自动化：看某个怪种实际拼出来的模型（部件数、整体尺寸、脚底是否贴地）
+    mobModel: function (kind) {
+      if (!MOB_TYPES[kind]) kind = 'slime';
+      var g = buildMobModel(kind, MOB_TYPES[kind]);
+      var box = new THREE.Box3().setFromObject(g);
+      return {
+        kind: kind, parts: g.children.length,
+        size: [+(box.max.x - box.min.x).toFixed(2), +(box.max.y - box.min.y).toFixed(2), +(box.max.z - box.min.z).toFixed(2)],
+        minY: +box.min.y.toFixed(2),
+        mats: g.children.length ? g.children.map(function (c) { return c.material.color.getHex(); }).slice(0, 3) : []
+      };
+    },
     clearMobs: function () {
       for (var i = 0; i < mobs.length; i++) scene.remove(mobs[i].obj);
       mobs.length = 0;
