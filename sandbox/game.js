@@ -2693,108 +2693,271 @@
     }
   }
 
-  /* ===================== 7. 生物（史莱姆） ===================== */
+  /* ===================== 7. 生物（贴图模型 + 动作） ===================== */
   var mobs = [];
   var mobTimer = 3;
 
-  var mobGeo = new THREE.BoxGeometry(1, 1, 1);
-  var eyeGeo = new THREE.BoxGeometry(0.18, 0.18, 0.06);
-  var eyeMat = new THREE.MeshBasicMaterial({ color: 0x101a10 });
-
   // 生物种类表：slime/cave 的数值和老版本逐项一致，新增怪不改已有手感。
-  // by/ey/my/ez 是身体/眼睛/嘴的摆放，沿用老代码两位小数的坐标。
   // 掉落物复用现有物品号：20 生肉、16 木棍（当骨头/线）、24 煤炭（当火药）。
   var MOB_TYPES = {
-    slime:    { color: 0x5fbf3e, sx: 0.82, sy: 0.72, sz: 0.82, by: 0.36, ey: 0.46, my: 0.27, ez: 0.42, hp: 3, half: 0.42, h: 0.78, dmg: 2, speed: 1.35, drop: 20, part: '#76cf4f' },
-    cave:     { color: 0x8a76b5, sx: 0.92, sy: 0.82, sz: 0.92, by: 0.41, ey: 0.51, my: 0.30, ez: 0.42, hp: 4, half: 0.46, h: 0.86, dmg: 3, speed: 2.3,  drop: 20, part: '#a98be0' },
-    zombie:   { color: 0x4f8f5b, sx: 0.82, sy: 0.98, sz: 0.82, by: 0.49, ey: 0.66, my: 0.40, ez: 0.42, hp: 6, half: 0.42, h: 1.0,  dmg: 3, speed: 1.35, drop: 20, part: '#6fbf7c' },
-    skeleton: { color: 0xe0e0d8, sx: 0.74, sy: 1.00, sz: 0.74, by: 0.50, ey: 0.68, my: 0.42, ez: 0.38, hp: 5, half: 0.38, h: 1.0,  dmg: 2, speed: 1.7,  drop: 16, part: '#f2f2e8' },
-    spider:   { color: 0x4a3628, sx: 1.10, sy: 0.62, sz: 1.10, by: 0.31, ey: 0.40, my: 0.26, ez: 0.56, hp: 5, half: 0.55, h: 0.7,  dmg: 3, speed: 2.1,  drop: 16, part: '#6d5340' },
-    creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 5, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f' }
+    slime:    { color: 0x5fbf3e, sx: 0.82, sy: 0.72, sz: 0.82, by: 0.36, ey: 0.46, my: 0.27, ez: 0.42, hp: 3, half: 0.42, h: 0.78, dmg: 2, speed: 1.35, drop: 20, part: '#76cf4f', tex: 'slime' },
+    cave:     { color: 0x8a76b5, sx: 0.92, sy: 0.82, sz: 0.92, by: 0.41, ey: 0.51, my: 0.30, ez: 0.42, hp: 4, half: 0.46, h: 0.86, dmg: 3, speed: 2.3,  drop: 20, part: '#a98be0', tex: 'cave' },
+    zombie:   { color: 0x4f8f5b, sx: 0.82, sy: 0.98, sz: 0.82, by: 0.49, ey: 0.66, my: 0.40, ez: 0.42, hp: 6, half: 0.42, h: 1.0,  dmg: 3, speed: 1.35, drop: 20, part: '#6fbf7c', tex: 'zombie' },
+    skeleton: { color: 0xe0e0d8, sx: 0.74, sy: 1.00, sz: 0.74, by: 0.50, ey: 0.68, my: 0.42, ez: 0.38, hp: 5, half: 0.38, h: 1.0,  dmg: 2, speed: 1.7,  drop: 16, part: '#f2f2e8', tex: 'skeleton' },
+    spider:   { color: 0x4a3628, sx: 1.10, sy: 0.62, sz: 1.10, by: 0.31, ey: 0.40, my: 0.26, ez: 0.56, hp: 5, half: 0.55, h: 0.7,  dmg: 3, speed: 2.1,  drop: 16, part: '#6d5340', tex: 'spider' },
+    creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 5, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f', tex: 'creeper' }
   };
 
+  /* ---- 怪物贴图：按 MC 原版 64×64 皮肤的「正面/侧面/背面/顶面」思路画，而不是一张图糊满 -
+     之前的问题：整张贴图六面铺满，眼睛嘴在顶面/后脑/腿上全出现，看起来满身都是脸还发黑。
+     现在每个模型部件按「贴图那张脸的朝向」独立建几何，UV 只取对应区域：
+       - 头：正面才有五官（眼睛/嘴/苦力怕脸），侧面/后脑/头顶是纯皮肤。
+       - 躯干：衬衫/肋骨/身体纹理，不画脸。
+       - 四肢：纯皮肤/裤子，不画脸。
+     所有贴图用 canvas 原色 + MeshBasicMaterial（不走 Lambert，避免背光面发黑成剪影），
+     亮度对齐方块图集（见 mobTexCanvas 的 boost）。 ---- */
+  var mobTexCache = {};
+  // 画一张 64×64 像素图（每格 1px），返回 canvas；scale 用于提亮颜色（sRGB 输出下 Basic 贴图会偏暗）
+  function mobTexCanvas(draw) {
+    var cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 64;
+    var g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    var P = function (x, y, c, a) { g.fillStyle = c; g.globalAlpha = (a === undefined ? 1 : a); g.fillRect(x, y, 1, 1); g.globalAlpha = 1; };
+    var R = function (x, y, w, h, c, a) { g.fillStyle = c; g.globalAlpha = (a === undefined ? 1 : a); g.fillRect(x, y, w, h); g.globalAlpha = 1; };
+    draw(P, R);
+    return cv;
+  }
+  // 画一个 16×16 区块（整张贴图的 1/4）：只画皮肤/衣服纹理，不画五官
+  // 之前 bug：drawMobTile 的循环只画 x<16（左上区块），其它区块没画 → 采样到全黑。
+  function drawMobTile(P, R, seed, base, k0, kind, ox) {
+    ox = ox || 0;
+    for (var y = 0; y < 16; y++) for (var x = 0; x < 16; x++) {
+      var n = hashf(x, y, seed);
+      var sh = k0 * (0.84 + n * 0.32);
+      if (kind === 'bones' && y % 4 === 0) sh *= 0.68;
+      P(ox + x, y, mul(base, sh));
+    }
+  }
+  function drawMobFace(P, R, kind, ox) {
+    ox = ox || 0;
+    function Q(x, y, c) { P(ox + x, y, c); }
+    if (kind === 'zombie') {
+      R(ox + 3, 5, 3, 2, '#14210f'); R(ox + 10, 5, 3, 2, '#14210f');
+      Q(3, 5, '#9fe06a'); Q(12, 5, '#9fe06a');
+      R(ox + 6, 10, 4, 1, '#14210f'); R(ox + 5, 9, 1, 2, '#14210f'); R(ox + 10, 9, 1, 2, '#14210f');
+      R(ox + 6, 2, 4, 1, '#3f7a43');
+    } else if (kind === 'skeleton') {
+      R(ox + 3, 5, 3, 3, '#141414'); R(ox + 10, 5, 3, 3, '#141414');
+      Q(4, 6, '#c0c0ff'); Q(11, 6, '#c0c0ff');
+      R(ox + 5, 10, 6, 1, '#141414');
+      for (var i = 1; i < 6; i++) Q(5 + i, 11, i % 2 ? '#141414' : '#d8d8d0');
+      R(ox + 7, 12, 2, 2, '#141414');
+    } else if (kind === 'creeper') {
+      R(ox + 3, 5, 3, 3, '#101710'); R(ox + 10, 5, 3, 3, '#101710');
+      R(ox + 6, 7, 4, 3, '#101710');
+      R(ox + 5, 10, 2, 3, '#101710'); R(ox + 9, 10, 2, 3, '#101710'); R(ox + 6, 12, 4, 2, '#101710');
+    } else if (kind === 'spider') {
+      R(ox + 2, 4, 3, 2, '#e0463a'); R(ox + 11, 4, 3, 2, '#e0463a');
+      Q(3, 5, '#ffd0c0'); Q(12, 5, '#ffd0c0');
+      R(ox + 5, 7, 2, 2, '#e0463a'); R(ox + 9, 7, 2, 2, '#e0463a');
+      R(ox + 5, 11, 2, 3, '#1a120c'); R(ox + 9, 11, 2, 3, '#1a120c');
+    } else if (kind === 'slime') {
+      R(ox + 4, 6, 2, 2, '#14210f'); R(ox + 10, 6, 2, 2, '#14210f');
+      Q(4, 6, '#c8f0a0'); Q(10, 6, '#c8f0a0');
+      R(ox + 6, 11, 4, 1, '#14210f');
+    }
+  }
+  // 生成某贴图 kind 的 64×64 图：4 个 16×16 区块（块0 皮肤A / 块1 正面带脸 / 块2 皮肤B(侧) / 块3 衣服/身体）
+  function buildMobTex(texKind) {
+    return mobTexCanvas(function (P, R) {
+      var base, faceKind, bodyBase, k0 = 0.94;
+      if (texKind === 'zombie') { base = '#5f9d63'; faceKind = 'zombie'; bodyBase = '#2f6e8c'; }
+      else if (texKind === 'skeleton') { base = '#d8d8d0'; faceKind = 'skeleton'; bodyBase = '#d8d8d0'; }
+      else if (texKind === 'creeper') { base = '#5ca63a'; faceKind = 'creeper'; bodyBase = '#5ca63a'; }
+      else if (texKind === 'spider') { base = '#5a4433'; faceKind = 'spider'; bodyBase = '#4a3628'; }
+      else if (texKind === 'cave') { base = '#7a68b8'; faceKind = 'slime'; bodyBase = '#7a68b8'; }
+      else { base = '#58b83a'; faceKind = 'slime'; bodyBase = '#58b83a'; }
+      drawMobTile(P, R, 201, base, k0, 'plain', 0);
+      drawMobTile(P, R, 202, base, k0, 'plain', 16);
+      drawMobFace(P, R, faceKind, 16);
+      drawMobTile(P, R, 203, base, k0 * 0.92, 'plain', 32);
+      // 身体区（块3）：衣服/果冻/纹理
+      for (var y = 0; y < 16; y++) for (var x = 48; x < 64; x++) {
+        var n = hashf(x, y, 204);
+        var cc = mul(bodyBase, 0.84 + n * 0.3);
+        if (texKind === 'zombie' && y > 12) cc = mul('#204d63', 0.8 + n * 0.3);    // 僵尸衬衫下摆
+        if (texKind === 'skeleton' && y % 4 === 0) cc = mul(this_base(bodyBase), 0.62);
+        P(x, y, cc);
+      }
+      if (texKind === 'slime' || texKind === 'cave') {
+        R(50, 2, 5, 2, texKind === 'cave' ? '#c9b8f4' : '#c2f29b', 0.85);
+        R(4, 2, 5, 2, texKind === 'cave' ? '#c9b8f4' : '#c2f29b', 0.6);
+      }
+    });
+  }
+  function this_base(h) { return h; }
+  var mobTexOfCache = {};
+  function mobTexOf(kind) {
+    if (!MOB_TYPES[kind]) kind = 'slime';
+    var key = MOB_TYPES[kind].tex || kind;
+    if (!mobTexOfCache[key]) {
+      var tx = new THREE.CanvasTexture(buildMobTex(key));
+      tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.NearestFilter;
+      tx.generateMipmaps = false;
+      if (THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding;
+      tx.wrapS = tx.wrapT = THREE.ClampToEdgeWrapping;
+      mobTexOfCache[key] = tx;
+    }
+    return mobTexOfCache[key];
+  }
+
+  // 材质：同一张怪物贴图，Basic 直出（不走方向光，避免背光发黑）；受击闪红用偏红 color 拷贝
   var mobMatCache = {};
-  function mobMatOf(color, opacity) {
-    var key = color + '|' + (opacity || 1);
+  function mobMatOf(kind, opacity) {
+    var key = (MOB_TYPES[kind] ? MOB_TYPES[kind].tex : kind) + '|' + (opacity || 1);
     if (!mobMatCache[key]) {
-      var m = new THREE.MeshLambertMaterial({ color: color });
-      if (opacity && opacity < 1) { m.transparent = true; m.opacity = opacity; }
+      var m = new THREE.MeshBasicMaterial({ map: mobTexOf(kind), fog: true });
+      if (opacity && opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
       mobMatCache[key] = m;
     }
     return mobMatCache[key];
   }
-  // 往 group 里加一块实心方块（单位盒缩放），x/y/z 是块中心；脚底在 y=0，正面朝 +Z
-  function mobPart(g, w, h, d, x, y, z, color, opacity) {
-    var mat = (color && color.isMaterial) ? color : mobMatOf(color, opacity);
-    var mesh = new THREE.Mesh(mobGeo, mat);
-    mesh.scale.set(w, h, d);
+  function mobHurtMat(kind) {
+    var m = new THREE.MeshBasicMaterial({ map: mobTexOf(kind), fog: true });
+    m.color.setRGB(1.0, 0.45, 0.42);
+    return m;
+  }
+
+  // 按 UV 区块裁盒子面：
+  //   head=true：正面(+Z)用贴图 16..32 区块（带脸），其余面用 0..16（纯皮肤）或 32..48（后脑）
+  //   head=false：六面都用 48..64 区块（衣服/身体纹理，无五官）
+  // BoxGeometry 面顺序：0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z，每面 4 个顶点，uv 各在 0..1。
+  var mobGeoCache = {};
+  function mobBoxGeo(w, h, d, head) {
+    var key = [w, h, d, head ? 1 : 0].join(',');
+    if (mobGeoCache[key]) return mobGeoCache[key];
+    var geo = new THREE.BoxGeometry(w, h, d);
+    var uv = geo.attributes.uv;
+    var S = 1 / 4;      // 贴图分 4 个 16×16 区块（占整张 64×64 的 1/4）
+    // 每个面的区块号：[u起点块, v起点块] 默认用 0..1 铺满整张贴图再改
+    // 贴图是 canvas 坐标（y 向下），three 的 uv y 向上：canvas 区块 y 行 → uv v 区间要翻
+    // CanvasTexture 默认 flipY=true：uv v=1 对应 canvas 顶行。块 by=0（canvas y0..16）在 uv 里 v=0.75..1
+    function setFace(f, bx, by) {
+      var u0 = bx * 0.25, v0 = 1 - (by + 1) * 0.25;
+      for (var i = 0; i < 4; i++) {
+        var idx = f * 4 + i;
+        uv.setXY(idx, u0 + uv.getX(idx) * 0.25, v0 + uv.getY(idx) * 0.25);
+      }
+    }
+    if (head) {
+      // 侧面/后脑/顶底：皮肤（块0/2），正面 +Z：带脸（块1）
+      setFace(0, 2, 0); setFace(1, 2, 0);
+      setFace(2, 0, 0); setFace(3, 0, 0);
+      setFace(4, 1, 0); setFace(5, 0, 0);
+    } else {
+      for (var f = 0; f < 6; f++) setFace(f, 3, 0);
+    }
+    uv.needsUpdate = true;
+    mobGeoCache[key] = geo;
+    return geo;
+  }
+  function mobBox(g, w, h, d, x, y, z, mat, head) {
+    var mesh = new THREE.Mesh(mobBoxGeo(w, h, d, !!head), mat);
     mesh.position.set(x, y, z);
     g.add(mesh);
     return mesh;
   }
+  // 肢体枢轴：在 (x,y,z) 建空 Group，盒子从枢轴往下挂（h 高），rotation.x 绕肩/胯摆动
+  function mobLimb(g, w, h, d, x, y, z, mat, down) {
+    var p = new THREE.Group();
+    p.position.set(x, y, z);
+    var mesh = new THREE.Mesh(mobBoxGeo(w, h, d, false), mat);
+    mesh.position.y = down === false ? h / 2 : -h / 2;
+    p.add(mesh);
+    g.add(p);
+    p.userData.mesh = mesh;
+    return p;
+  }
 
-  // 按种类搭真正的模型（之前所有怪都是「一个盒子+眼睛+嘴」，看起来全是史莱姆）
+  // 按种类搭带贴图的真模型（方块人骨架：躯干/头/双臂/双腿都是带枢轴的肢体，行走摆腿摆臂、攻击抬手）
   function buildMobModel(kind, T) {
     var g = new THREE.Group();
-    var c = T.color;
+    var mat = mobMatOf(kind, 1);
+    var rig = { legs: [], arms: [], kind: kind };
     if (kind === 'zombie') {
-      // 绿皮、蓝裤、两条前伸的手臂
-      mobPart(g, 0.2, 0.36, 0.2, -0.12, 0.18, 0, 0x2f3566);
-      mobPart(g, 0.2, 0.36, 0.2, 0.12, 0.18, 0, 0x2f3566);
-      mobPart(g, 0.44, 0.38, 0.26, 0, 0.55, 0, 0x3a7a8a);
-      mobPart(g, 0.14, 0.14, 0.44, -0.3, 0.66, 0.22, c);
-      mobPart(g, 0.14, 0.14, 0.44, 0.3, 0.66, 0.22, c);
-      mobPart(g, 0.36, 0.36, 0.36, 0, 0.92, 0, c);
-      mobPart(g, 0.1, 0.07, 0.04, -0.09, 0.95, 0.185, eyeMat);
-      mobPart(g, 0.1, 0.07, 0.04, 0.09, 0.95, 0.185, eyeMat);
+      // 僵尸：蓝裤腿 + 蓝衬衫 + 绿皮头；双臂向前平举（原版僵尸姿势）
+      rig.legs.push(mobLimb(g, 0.2, 0.38, 0.2, -0.11, 0.42, 0, mat));
+      rig.legs.push(mobLimb(g, 0.2, 0.38, 0.2, 0.11, 0.42, 0, mat));
+      mobBox(g, 0.44, 0.38, 0.26, 0, 0.61, 0, mat);
+      var armL = mobLimb(g, 0.15, 0.38, 0.15, -0.3, 0.8, 0, mat);
+      var armR = mobLimb(g, 0.15, 0.38, 0.15, 0.3, 0.8, 0, mat);
+      armL.rotation.x = -1.35; armR.rotation.x = -1.35;
+      rig.arms.push(armL, armR);
+      rig.head = mobBox(g, 0.36, 0.36, 0.36, 0, 0.98, 0, mat, true);
     } else if (kind === 'skeleton') {
-      // 细白骨，手里拿个弓
-      mobPart(g, 0.11, 0.4, 0.11, -0.1, 0.2, 0, c);
-      mobPart(g, 0.11, 0.4, 0.11, 0.1, 0.2, 0, c);
-      mobPart(g, 0.3, 0.34, 0.16, 0, 0.57, 0, c);
-      mobPart(g, 0.07, 0.34, 0.07, -0.22, 0.56, 0, c);
-      mobPart(g, 0.07, 0.34, 0.07, 0.22, 0.56, 0, c);
-      mobPart(g, 0.32, 0.32, 0.32, 0, 0.9, 0, c);
-      mobPart(g, 0.09, 0.08, 0.04, -0.08, 0.93, 0.165, eyeMat);
-      mobPart(g, 0.09, 0.08, 0.04, 0.08, 0.93, 0.165, eyeMat);
-      var bow = mobPart(g, 0.06, 0.5, 0.06, 0.28, 0.55, 0.2, 0x7a5a2a);
-      bow.rotation.x = 0.4;
+      // 骷髅：细骨四肢 + 肋骨身 + 骨白头；手持弓（挂在右臂上，随手臂摆动）
+      rig.legs.push(mobLimb(g, 0.1, 0.42, 0.1, -0.1, 0.44, 0, mat));
+      rig.legs.push(mobLimb(g, 0.1, 0.42, 0.1, 0.1, 0.44, 0, mat));
+      mobBox(g, 0.3, 0.36, 0.17, 0, 0.64, 0, mat);
+      var sArmL = mobLimb(g, 0.08, 0.38, 0.08, -0.22, 0.8, 0, mat);
+      var sArmR = mobLimb(g, 0.08, 0.38, 0.08, 0.22, 0.8, 0, mat);
+      rig.arms.push(sArmL, sArmR);
+      rig.head = mobBox(g, 0.32, 0.32, 0.32, 0, 0.96, 0, mat, true);
+      // 弓：细木条 3 段 + 弦，挂在持弓右臂下
+      var bow = new THREE.Group();
+      bow.position.set(0.02, -0.36, 0.14);
+      var bowM = new THREE.MeshBasicMaterial({ color: 0x8a6031, fog: true });
+      var stringM = new THREE.MeshBasicMaterial({ color: 0xdddddd, fog: true });
+      var geo1 = new THREE.BoxGeometry(0.04, 0.18, 0.04), geo2 = new THREE.BoxGeometry(0.04, 0.2, 0.04);
+      var b1 = new THREE.Mesh(geo1, bowM); b1.position.set(0, -0.2, 0.02); b1.rotation.x = 0.4;
+      var b2 = new THREE.Mesh(geo2, bowM); b2.position.set(0, 0, 0.04);
+      var b3 = new THREE.Mesh(geo1, bowM); b3.position.set(0, 0.2, 0.02); b3.rotation.x = -0.4;
+      var st = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.012), stringM); st.position.set(0, 0, 0.075);
+      bow.add(b1, b2, b3, st);
+      sArmR.add(bow);
+      rig.bow = bow;
     } else if (kind === 'creeper') {
-      // 四短腿 + 高身子 + 苦力怕脸
-      mobPart(g, 0.2, 0.24, 0.2, -0.16, 0.12, -0.14, 0x4a8a28);
-      mobPart(g, 0.2, 0.24, 0.2, 0.16, 0.12, -0.14, 0x4a8a28);
-      mobPart(g, 0.2, 0.24, 0.2, -0.16, 0.12, 0.14, 0x4a8a28);
-      mobPart(g, 0.2, 0.24, 0.2, 0.16, 0.12, 0.14, 0x4a8a28);
-      mobPart(g, 0.46, 0.46, 0.3, 0, 0.47, 0, c);
-      mobPart(g, 0.46, 0.42, 0.42, 0, 0.91, 0, c);
-      mobPart(g, 0.12, 0.12, 0.04, -0.11, 0.97, 0.22, eyeMat);
-      mobPart(g, 0.12, 0.12, 0.04, 0.11, 0.97, 0.22, eyeMat);
-      mobPart(g, 0.16, 0.14, 0.04, 0, 0.88, 0.22, eyeMat);
-      mobPart(g, 0.12, 0.1, 0.04, 0, 0.81, 0.22, eyeMat);
+      // 苦力怕：四条短腿 + 高身子 + 方头，脸画在头正面
+      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, -0.14, 0.3, 0.13, mat));
+      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, 0.14, 0.3, 0.13, mat));
+      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, -0.14, 0.3, -0.13, mat));
+      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, 0.14, 0.3, -0.13, mat));
+      mobBox(g, 0.46, 0.46, 0.32, 0, 0.53, 0, mat);
+      rig.head = mobBox(g, 0.44, 0.44, 0.42, 0, 0.98, 0, mat, true);
     } else if (kind === 'spider' || kind === 'cave') {
-      // 蜘蛛 / 洞穴蜘蛛：8 条腿 + 前后两段身子
-      var bodyC = kind === 'cave' ? 0x5a4a8a : 0x4a3628;
-      var headC = kind === 'cave' ? 0x6a5aa0 : 0x5a4636;
-      var legC  = kind === 'cave' ? 0x3a2f5f : 0x3a2a20;
-      mobPart(g, 0.56, 0.38, 0.52, 0, 0.33, -0.17, bodyC);
-      mobPart(g, 0.36, 0.3, 0.32, 0, 0.29, 0.33, headC);
-      mobPart(g, 0.08, 0.06, 0.04, -0.1, 0.33, 0.5, 0xd0342e);
-      mobPart(g, 0.08, 0.06, 0.04, 0.1, 0.33, 0.5, 0xd0342e);
-      for (var i = 0; i < 4; i++) {
-        var lz = -0.32 + i * 0.18;
-        var la = mobPart(g, 0.5, 0.14, 0.07, -0.44, 0.07, lz, legC);
-        la.rotation.y = 0.35;
-        var lb = mobPart(g, 0.5, 0.14, 0.07, 0.44, 0.07, lz, legC);
-        lb.rotation.y = -0.35;
+      // 蜘蛛：前后两段身子 + 8 条腿（每条两节：斜出的上节 + 落地的下节），头正面有红眼
+      mobBox(g, 0.52, 0.34, 0.46, 0, 0.36, -0.2, mat);
+      mobBox(g, 0.34, 0.28, 0.3, 0, 0.33, 0.24, mat, true);
+      // 每条腿 = 根部枢轴 Group（放在身子侧缘），里面两节：上节向外+向上斜，下节着地。
+      // 枢轴挂 rig.legs，animateMob 摆 rotation.x 时整条腿一起前后摆。
+      for (var li = 0; li < 4; li++) {
+        var lz = 0.16 - li * 0.15;
+        for (var side = -1; side <= 1; side += 2) {
+          var hip = new THREE.Group();
+          hip.position.set(side * 0.24, 0.36, lz);
+          hip.rotation.z = side > 0 ? -0.55 : 0.55;     // 整条腿从身侧斜向外上方
+          var upMesh = new THREE.Mesh(mobBoxGeo(0.3, 0.06, 0.06, false), mat);
+          upMesh.position.set(side * 0.15, 0, 0);
+          hip.add(upMesh);
+          var knee = new THREE.Group();
+          knee.position.set(side * 0.3, 0, 0);
+          var dnMesh = new THREE.Mesh(mobBoxGeo(0.06, 0.36, 0.06, false), mat);
+          dnMesh.position.set(0, -0.18, 0);
+          knee.add(dnMesh);
+          hip.add(knee);
+          g.add(hip);
+          rig.legs.push(hip);
+        }
       }
     } else {
-      // 史莱姆：半透明外皮 + 深色内核
-      mobPart(g, T.sx, T.sy, T.sz, 0, T.by, 0, c, 0.72);
-      mobPart(g, T.sx * 0.5, T.sy * 0.5, T.sz * 0.5, 0, T.by * 0.86, 0, 0x3f8f2a, 0.95);
-      mobPart(g, 0.12, 0.12, 0.05, -0.17, T.ey, T.ez + 0.03, eyeMat);
-      mobPart(g, 0.12, 0.12, 0.05, 0.17, T.ey, T.ez + 0.03, eyeMat);
-      mobPart(g, 0.14, 0.05, 0.05, 0, T.my, T.ez + 0.03, eyeMat);
+      // 史莱姆：半透明外皮 + 内核，头顶正面有眼睛嘴
+      var outer = mobMatOf('slime', 0.72);
+      var inner = mobMatOf('slime', 0.95);
+      mobBox(g, T.sx, T.sy, T.sz, 0, T.by, 0, outer, true);
+      mobBox(g, T.sx * 0.5, T.sy * 0.5, T.sz * 0.5, 0, T.by * 0.86, 0, inner);
     }
+    g.userData.rig = rig;
     return g;
   }
 
@@ -2810,8 +2973,75 @@
       half: T.half, h: T.h,
       kind: kind, dmg: T.dmg, speed: T.speed,
       drop: T.drop,
-      hurt: 0, onGround: false, stuck: 0, jumpCd: 0, boostT: 0
+      hurt: 0, onGround: false, stuck: 0, jumpCd: 0, boostT: 0,
+      atkWind: 0, atkAnim: 0, walkPh: Math.random() * 6.28, walkAmt: 0, squash: 0
     };
+  }
+
+  // 每帧驱动怪物骨架：走路摆腿摆臂、前摇抬手、史莱姆挤压弹跳、受击闪红
+  function animateMob(m, dt, mvSpeed) {
+    var rig = m.obj.userData.rig;
+    if (!rig) return;
+    var target = mvSpeed > 0.25 ? 1 : 0;
+    m.walkAmt += (target - m.walkAmt) * Math.min(1, dt * 9);
+    m.walkPh += dt * (5.5 + mvSpeed * 1.6);
+    var sw = Math.sin(m.walkPh) * m.walkAmt;
+    if (rig.kind === 'zombie') {
+      if (rig.legs[0]) rig.legs[0].rotation.x = sw * 0.7;
+      if (rig.legs[1]) rig.legs[1].rotation.x = -sw * 0.7;
+      if (rig.arms[0]) rig.arms[0].rotation.x = -1.35 + sw * 0.14;
+      if (rig.arms[1]) rig.arms[1].rotation.x = -1.35 - sw * 0.14;
+    } else if (rig.kind === 'skeleton') {
+      rig.legs[0].rotation.x = sw * 0.75; rig.legs[1].rotation.x = -sw * 0.75;
+      rig.arms[0].rotation.x = -sw * 0.55;
+      var aim = m.atkAnim > 0 ? Math.sin(Math.min(1, (0.45 - m.atkAnim) / 0.45) * Math.PI) : 0;
+      rig.arms[1].rotation.x = sw * 0.55 - aim * 1.3;
+    } else if (rig.kind === 'creeper') {
+      var s2 = Math.sin(m.walkPh) * m.walkAmt * 0.7;
+      if (rig.legs[0]) rig.legs[0].rotation.x = s2;
+      if (rig.legs[3]) rig.legs[3].rotation.x = s2;
+      if (rig.legs[1]) rig.legs[1].rotation.x = -s2;
+      if (rig.legs[2]) rig.legs[2].rotation.x = -s2;
+    } else if (rig.kind === 'spider' || rig.kind === 'cave') {
+      // 8 条腿交错摆：同侧 4 条按 0/π 交替相位，对侧反相；只动 rotation.x，不动斜出的 rotation.z
+      for (var i = 0; i < rig.legs.length; i++) {
+        var side = i % 2;                         // 0=左 1=右
+        var idx = (i - side) / 2;                 // 第几条（0..3）
+        var ph = m.walkPh * 1.4 + idx * 1.15 + (side ? Math.PI : 0);
+        rig.legs[i].rotation.x = Math.sin(ph) * 0.45 * m.walkAmt;
+      }
+    }
+    if (rig.kind === 'slime' || rig.kind === 'cave') {
+      var sq = m.squash;
+      if (sq > 0) { m.squash = Math.max(0, sq - dt * 4); sq = m.squash; }
+      var sy = 1 + sq * 0.35 + (m.onGround ? 0 : -0.12);
+      var sxz = 1 - sq * 0.2 + (m.onGround ? 0 : 0.1);
+      m.obj.scale.set(sxz, sy, sxz);
+    }
+    if (m.atkAnim > 0) {
+      m.atkAnim = Math.max(0, m.atkAnim - dt);
+      var w = Math.sin((0.45 - m.atkAnim) / 0.45 * Math.PI) * 0.16;
+      m.obj.rotation.x = -w;
+    } else if (m.obj.rotation.x !== 0) m.obj.rotation.x = 0;
+    // 受击：整体闪红（材质换偏红版本）并结束还原
+    if (m.hurt > 0) m.hurt -= dt;
+    if (m.hurt > 0 && !m._flashing) {
+      m._flashing = true;
+      if (!m._hurtMat) m._hurtMat = mobHurtMat(m.kind);
+      m.obj.traverse(function (o) { if (o.isMesh && !o.userData._origMat) { o.userData._origMat = o.material; o.material = m._hurtMat; } });
+    } else if (m.hurt <= 0 && m._flashing) {
+      m._flashing = false;
+      m.obj.traverse(function (o) { if (o.isMesh && o.userData._origMat) { o.material = o.userData._origMat; o.userData._origMat = null; } });
+    }
+  }
+  // 受击闪红入口（联机客机也会直接置 hurt）
+  function mobFlash(m, on) {
+    if (!on) {
+      if (m._hurtMat) m.obj.traverse(function (o) { if (o.isMesh && o.userData._origMat) { o.material = o.userData._origMat; o.userData._origMat = null; } });
+      return;
+    }
+    if (!m._hurtMat) m._hurtMat = mobHurtMat(m.kind);
+    m.obj.traverse(function (o) { if (o.isMesh && !o.userData._origMat) { o.userData._origMat = o.material; o.material = m._hurtMat; } });
   }
 
   // 刷怪亮度：MC 原版规则是「亮度 ≤ 7 才刷怪」。这里用现有的昼夜 + 露天
@@ -2904,17 +3134,19 @@
         m.dx = (dpx / dp) * (m.speed * 1.5);
         m.dz = (dpz / dp) * (m.speed * 1.5);
       }
-      // 贴到身上就撞一下
-      if (dp < 1.05 && Math.abs(P.pos.y - m.pos.y) < 1.7) {
+      // 贴到身上就撞一下（带前摇：先抬手 0.12s，到点才出手，出手前玩家躲开就打空）
+      m.atkWind = Math.max(0, (m.atkWind || 0) - dt);
+      if (dp < 1.25 && Math.abs(P.pos.y - m.pos.y) < 1.7) {
         m.atkCd = (m.atkCd || 0) - dt;
         if (m.atkCd <= 0) {
-          m.atkCd = 1.3;
-          m.vy = 4.2;
-          damagePlayer(m.dmg, dpx, dpz);
+          if (!m.swingAt) { m.swingAt = 0.12; m.atkWind = 0.12; }
+          m.swingAt -= dt;
+          if (m.swingAt <= 0) {
+            m.swingAt = 0; m.atkCd = 1.3; m.atkAnim = 0.45; m.vy = 4.2;
+            damagePlayer(m.dmg, dpx, dpz);
+          }
         }
-      } else if (m.atkCd > 0) {
-        m.atkCd -= dt;
-      }
+      } else { m.swingAt = 0; if (m.atkCd > 0) m.atkCd -= dt; }
 
       // 起跳翻越时水平加个助推，不然滞空时间不够挪过 1 格宽的台阶
       var mul = m.boostT > 0 ? 2.2 : 1;
@@ -2967,15 +3199,15 @@
         m.pos.y = ny;
         m.onGround = false;
       } else {
-        if (m.vy < 0) { m.pos.y = Math.floor(ny + 0.001) + 1.0; m.onGround = true; }
+        if (m.vy < 0) {
+          if (!m.onGround && m.vy < -2.5) m.squash = 1;   // 落地压扁一下
+          m.pos.y = Math.floor(ny + 0.001) + 1.0;
+          m.onGround = true;
+        }
         m.vy = 0;
       }
-      if (m.hurt > 0) {
-        m.hurt -= dt;
-        m.obj.scale.setScalar(1 + Math.sin(m.hurt * 50) * 0.08);
-      } else {
-        m.obj.scale.setScalar(1);
-      }
+      // 动作：走路摆腿摆臂、前摇抬手、史莱姆挤压、受击闪红（animateMob 内一起处理 hurt）
+      animateMob(m, dt, Math.hypot(m.dx, m.dz));
       m.obj.position.set(m.pos.x, m.pos.y, m.pos.z);
       m.obj.rotation.y = Math.atan2(P.pos.x - m.pos.x, P.pos.z - m.pos.z);
 
@@ -6214,8 +6446,9 @@
       var k = 1 - Math.exp(-9 * dt);
       m.pos.lerp(m.tgt, k);
       m.obj.position.copy(m.pos);
-      if (m.hurt > 0) { m.hurt -= dt; m.obj.scale.setScalar(1 + Math.sin(m.hurt * 50) * 0.08); }
-      else m.obj.scale.setScalar(1);
+      // 客机也放走路动画：按插值速度估算步幅（受击闪红也在 animateMob 里）
+      var spd = m.tgt ? m.tgt.distanceTo(m.pos) * 9 : 0;
+      animateMob(m, dt, spd);
       var tx = P.pos.x - m.pos.x, tz = P.pos.z - m.pos.z;
       if (tx * tx + tz * tz < 900) m.obj.rotation.y = Math.atan2(tx, tz);
     });
@@ -7032,18 +7265,45 @@
       P.pos.set(x, y, z); P.vel.set(0, 0, 0);
       fallStartY = null; jumpStarted = false;   // 传送不算摔落
     },
-    mobs: function () { return mobs.map(function (m) { return [m.pos.x, m.pos.y, m.pos.z, m.hp]; }); },
-    // 调试/自动化：看某个怪种实际拼出来的模型（部件数、整体尺寸、脚底是否贴地）
+    mobs: function () { return mobs.map(function (m) { return [m.pos.x, m.pos.y, m.pos.z, m.hp, m.kind]; }); },
+    // 调试/自动化：看某个怪种实际拼出来的模型（部件数、整体尺寸、脚底是否贴地、有没有贴图）
     mobModel: function (kind) {
       if (!MOB_TYPES[kind]) kind = 'slime';
       var g = buildMobModel(kind, MOB_TYPES[kind]);
       var box = new THREE.Box3().setFromObject(g);
+      var n = 0, texed = 0, skinned = 0;
+      g.traverse(function (o) {
+        if (!o.isMesh) return;
+        n++;
+        if (o.material && o.material.map) texed++;
+        if (o.material && o.material.map && o.material.map.image) skinned++;
+      });
+      var rig = g.userData.rig || {};
       return {
-        kind: kind, parts: g.children.length,
+        kind: kind, meshes: n, textured: texed, texReady: skinned,
+        limbs: (rig.legs ? rig.legs.length : 0) + (rig.arms ? rig.arms.length : 0),
         size: [+(box.max.x - box.min.x).toFixed(2), +(box.max.y - box.min.y).toFixed(2), +(box.max.z - box.min.z).toFixed(2)],
-        minY: +box.min.y.toFixed(2),
-        mats: g.children.length ? g.children.map(function (c) { return c.material.color.getHex(); }).slice(0, 3) : []
+        minY: +box.min.y.toFixed(2)
       };
+    },
+    // 调试/自动化：直接放一只指定种类的怪到面前（测模型/动作）
+    spawnMobKind: function (kind, x, y, z) {
+      if (!MOB_TYPES[kind]) kind = 'slime';
+      var m = createMob(x, y, z, kind);
+      mobs.push(m);
+      return mobs.length - 1;
+    },
+    // 看某只怪当前的一帧动作状态（走路/受击/前摇），并按要求推进动画
+    mobAnim: function (i, dt, mv, hurt) {
+      var m = mobs[i];
+      if (!m) return null;
+      var rig = m.obj.userData.rig || {};
+      if (hurt) { m.hurt = hurt; }
+      if (mv !== undefined) { m.dx = m.dz = mv; }
+      animateMob(m, dt || 1 / 60, mv || 0);
+      var legs = (rig.legs || []).map(function (l) { return +(l.rotation.x || 0).toFixed(3); });
+      var arms = (rig.arms || []).map(function (l) { return +(l.rotation.x || 0).toFixed(3); });
+      return { kind: m.kind, legs: legs, arms: arms, hurt: m.hurt, sx: +m.obj.scale.x.toFixed(2), sy: +m.obj.scale.y.toFixed(2), ry: +m.obj.rotation.x.toFixed(3), atk: +(m.atkAnim || 0).toFixed(2), squash: +(m.squash || 0).toFixed(2) };
     },
     clearMobs: function () {
       for (var i = 0; i < mobs.length; i++) scene.remove(mobs[i].obj);
@@ -7494,11 +7754,44 @@
     if (m === 'lan') netScan();
   }
 
+  // 门禁条旁边常驻一行「为什么现在不能联机」的粗体说明：未登录/未解锁/积分不足
+  function 刷新门禁常驻横幅() {
+    var g = window.__sandboxGate;
+    if (!g || typeof g.state !== 'function') return;
+    var st = g.state();
+    var el = document.getElementById('gateBanner');
+    if (!el) return;
+    if (g.ok && g.ok()) { el.classList.add('hide'); return; }
+    var msg = '', btn = '', cls = 'warn';
+    if (!st || !st.logged) { msg = '未登录：现在不能联机'; btn = '登录'; }
+    else if (!st.unlocked && Number(st.balance) < Number(st.cost)) { msg = '积分不足：解锁联机需要 ' + st.cost + ' 积分，当前余额 ' + st.balance; btn = '去赚积分'; }
+    else if (!st.unlocked) { msg = '未解锁联机：花 ' + st.cost + ' 积分解锁（永久有效）'; btn = '解锁'; }
+    else return el.classList.add('hide');
+    el.classList.remove('hide');
+    el.className = 'gatebanner ' + cls;
+    el.innerHTML = '<span class="dot"></span><b>' + msg + '</b><button id="gateBannerBtn">' + btn + '</button>';
+    var b = document.getElementById('gateBannerBtn');
+    if (b) b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var gb = document.getElementById('gateBtn');
+      if (gb && !gb.disabled) gb.click();
+      else if (g.tip) gateToast(g.tip(), '');
+    });
+  }
+  window.addEventListener('fs:sandbox-gate', 刷新门禁常驻横幅);
+  window.addEventListener('fs:sandbox-unlocked', 刷新门禁常驻横幅);
+  window.addEventListener('fs:login', 刷新门禁常驻横幅);
+  // 门禁状态从接口回来是异步的：面板开着时轮询这条常驻状态，保证横幅/按钮理由实时对
+  setInterval(function () {
+    if (netOverlayEl && !netOverlayEl.classList.contains('hide')) 刷新门禁常驻横幅();
+  }, 700);
+
   function netOpenPanel() {
     if (!netOverlayEl) return;
     netOverlayEl.classList.remove('hide');
     netSwitchMode(NET.uiMode || 'wan');
     渲染公共大厅();
+    刷新门禁常驻横幅();
   }
 
   function netEnterWorld() {
@@ -7533,12 +7826,47 @@
     if (netScanTimer) { clearInterval(netScanTimer); netScanTimer = null; }
   });
 
-  /* 联机门禁：单人免登录，任何联机都要先通过积分解锁校验 */
+  /* 联机门禁：单人免登录，任何联机都要先通过积分解锁校验。
+     之前只弹一条 1.6 秒就消失的小提示，字小、位置偏，用户点了没反应看不出原因；
+     现在再加一条画面中央的大提示条（不挡面板操作，只说明为什么点不动 + 怎么做）。 */
+  var gateToastEl = null, gateToastT = null;
+  function gateToast(msg, hint) {
+    if (!gateToastEl) {
+      gateToastEl = document.createElement('div');
+      gateToastEl.id = 'gateToast';
+      document.body.appendChild(gateToastEl);
+    }
+    gateToastEl.innerHTML = '<b></b><span></span>';
+    gateToastEl.querySelector('b').textContent = msg;
+    gateToastEl.querySelector('span').textContent = hint || '';
+    gateToastEl.classList.add('show');
+    clearTimeout(gateToastT);
+    gateToastT = setTimeout(function () { gateToastEl.classList.remove('show'); }, 4200);
+  }
   function netGatePass() {
     var g = window.__sandboxGate;
     if (g && typeof g.ok === 'function' && !g.ok()) {
-      showTip(typeof g.tip === 'function' ? g.tip() : '联机需要先登录并用 1 积分解锁');
+      var st = (g.state && g.state()) || null;
+      var msg = typeof g.tip === 'function' ? g.tip() : '联机需要先登录并用 1 积分解锁';
+      if (!st || !st.logged) {
+        gateToast('需要先登录才能联机', '点上面的「登录」按钮，登录后回来自动用 1 积分解锁');
+      } else if (!st.unlocked && Number(st.balance) >= Number(st.cost)) {
+        gateToast('还差一步：花 1 积分解锁联机', '点上面的「解锁联机」按钮，解锁后永久有效');
+      } else if (!st.unlocked) {
+        gateToast('积分不足，无法解锁联机', '当前余额 ' + st.balance + ' · 需要 1 积分。去签到或使用工具赚积分');
+      } else {
+        gateToast(msg, '请稍后再试');
+      }
+      // 同步把门禁条滚动到可见位置并闪一下，别让用户找
+      var gateEl = document.getElementById('netGate');
+      if (gateEl) {
+        try { gateEl.scrollIntoView({ block: 'nearest' }); } catch (e) { }
+        gateEl.classList.remove('flash');
+        void gateEl.offsetWidth;
+        gateEl.classList.add('flash');
+      }
       if (typeof g.openPanel === 'function') g.openPanel();
+      刷新门禁常驻横幅();
       return false;
     }
     return true;

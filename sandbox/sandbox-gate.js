@@ -71,7 +71,12 @@
   }
 
   function 锁按钮(锁) {
-    联机按钮.forEach(function (b) { b.disabled = !!锁; });
+    // 不能给按钮加 disabled：禁用按钮不派发 click，点了完全没反应、也弹不出「为什么不能联机」的提示。
+    // 改成只改样式，点击交给 game.js 的 netGatePass() 拦截并弹大提示条。
+    联机按钮.forEach(function (b) {
+      b.disabled = false;
+      b.classList.toggle('gated', !!锁);
+    });
   }
 
   function 渲染() {
@@ -90,6 +95,7 @@
       设按钮('登录', false);
       锁按钮(true);
       提示 = '联机需要先登录';
+      try { window.dispatchEvent(new CustomEvent('fs:sandbox-gate', { detail: { logged: false } })); } catch (e) { }
       return;
     }
     if (状态.unlocked) {
@@ -99,6 +105,7 @@
       设按钮('已解锁', true);
       锁按钮(false);
       提示 = '';
+      try { window.dispatchEvent(new CustomEvent('fs:sandbox-gate', { detail: { logged: true, unlocked: true, balance: 状态.balance, cost: 状态.cost } })); } catch (e) { }
       return;
     }
     // 已登录、未解锁
@@ -108,7 +115,8 @@
     subEl.textContent = '当前余额 ' + 状态.balance + ' · 解锁后永久有效，不再重复扣费';
     设按钮(够 ? '解锁联机' : '去赚积分', false);
     锁按钮(true);
-    提示 = 够 ? '' : '联机需要 1 积分，当前余额不足';
+    提示 = 够 ? '' : '联机需要 1 积分，当前余额不足：去个人中心签到或用工具赚积分';
+    try { window.dispatchEvent(new CustomEvent('fs:sandbox-gate', { detail: { logged: true, unlocked: false, balance: 状态.balance, cost: 状态.cost } })); } catch (e) { }
   }
 
   function rpc(name, body) {

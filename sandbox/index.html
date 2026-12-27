@@ -242,6 +242,9 @@
     background:linear-gradient(180deg,#9ee87a,#5cb43c);letter-spacing:1px;width:100%}
   .netpanel .netgo:active{background:linear-gradient(180deg,#8dd96c,#4fa32f)}
   .netpanel .netgo:disabled{background:rgba(255,255,255,.12);color:#7f93a6;cursor:default;border:1px solid rgba(255,255,255,.1)}
+  /* 未登录/未解锁：按钮不禁用（禁用就不派发 click，弹不出原因），只压低亮度提示「点了会告诉你为什么」 */
+  .netpanel .netgo.gated{background:rgba(255,255,255,.14);color:#a9bccd;border:1px solid rgba(255,255,255,.18)}
+  .netpanel .netgo.gated:active{background:rgba(255,255,255,.22)}
   .netrooms{display:flex;flex-direction:column;gap:6px;max-height:168px;overflow:auto;scrollbar-width:none}
   .netrooms::-webkit-scrollbar{display:none}
   .netroom{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 13px;border-radius:10px;
@@ -307,6 +310,23 @@
   .netgate .go{border:none;background:linear-gradient(180deg,#9ee87a,#5cb43c);color:#08210c;font-weight:700}
   .netgate button:disabled{opacity:.55;cursor:default}
   .netgate a{color:#9ee06d}
+  .netgate.locked{animation:gatePulse 1.6s ease-in-out infinite}
+  @keyframes gatePulse{0%,100%{box-shadow:0 0 0 0 rgba(255,190,90,0)}50%{box-shadow:0 0 0 4px rgba(255,190,90,.22)}}
+  .netgate.flash{animation:gateFlash .55s ease-out}
+  @keyframes gateFlash{0%{transform:scale(1.03);box-shadow:0 0 0 0 rgba(255,190,90,.65)}100%{transform:scale(1);box-shadow:0 0 0 10px rgba(255,190,90,0)}}
+  .gatebanner{display:flex;align-items:center;gap:8px;margin-top:6px;padding:9px 12px;border-radius:10px;
+    background:rgba(220,70,60,.14);border:1px solid rgba(255,120,100,.45);color:#ffd9d2;font-size:12.5px;line-height:1.4}
+  .gatebanner.hide{display:none}
+  .gatebanner .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#ff6b5e;box-shadow:0 0 0 3px rgba(255,107,94,.22)}
+  .gatebanner b{flex:1;min-width:0;font-weight:600}
+  .gatebanner button{flex:none;padding:6px 12px;border-radius:8px;border:none;background:linear-gradient(180deg,#ffd36b,#e8a93a);color:#3a2500;font-weight:700;font-size:12px;font-family:inherit;cursor:pointer}
+  #gateToast{position:fixed;left:50%;top:4%;transform:translate(-50%,-12px);z-index:9999;max-width:88vw;max-width:min(88vw,520px);
+    display:flex;flex-direction:column;gap:4px;padding:14px 20px;border-radius:14px;text-align:center;
+    background:rgba(24,20,12,.94);border:1px solid rgba(255,190,90,.7);color:#ffe6b0;
+    box-shadow:0 10px 40px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+  #gateToast.show{opacity:1;transform:translate(-50%,0)}
+  #gateToast b{font-size:15px;color:#ffd76b}
+  #gateToast span{font-size:12.5px;color:#f0dcc0}
   .nettabs{display:flex;gap:6px;margin:2px 0 4px}
   .nettabs button{flex:1;padding:9px 8px;border-radius:9px;border:1px solid rgba(255,255,255,.14);
     background:rgba(255,255,255,.05);color:#9fb3c8;font-size:12.5px;font-family:inherit;letter-spacing:.5px}
@@ -820,6 +840,7 @@
       <div class="gt"><b id="gateTitle">正在检查联机权限…</b><small id="gateSub">单人模式不受影响</small></div>
       <button id="gateBtn" disabled>请稍候</button>
     </div>
+    <div class="gatebanner hide" id="gateBanner"></div>
 
     <!-- 公网中继 -->
     <div id="netWanPane" style="display:block">
@@ -893,8 +914,8 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261205v"></script>
-<script src="sandbox-gate.js?v=20261205"></script>
+<script src="game.js?v=20261227a"></script>
+<script src="sandbox-gate.js?v=20261227a"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。
    目的是两件事：① 邀请链接 ?room=XXXXXX 进来时自动填好房间码；② WebGL 坏掉时点按钮也有反馈。 */
