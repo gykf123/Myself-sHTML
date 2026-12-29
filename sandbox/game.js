@@ -89,7 +89,9 @@
     27: { name: '床',     icon: 'bed',    kind: 'bed', place: 16 },
     28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 },
     29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 },
-    58: { name: '火把',   icon: 'torch',  kind: 'mat',  place: 75 }
+    58: { name: '火把',   icon: 'torch',  kind: 'mat',  place: 75 },
+    // 起床战争商店：金苹果（钻石买的急救食物，满饥饿也能吃，吃完立刻回血）
+    64: { name: '金苹果', icon: 'gold_apple', kind: 'food', food: 6, sat: 9.6, eat: 1.2, heal: 10, golden: true }
   };
 
   // MC 原版武器/护甲。剑的 dmg 是相对徒手的额外伤害；护甲点数和原版一致。
@@ -1482,6 +1484,7 @@
     diamondPos: [0, 41, 0],
     diamondGens: [],  // 所有钻石产出点：{p:[x,y,z], t:计时, period:周期}
     orePos: [],       // 资源点矿石坐标（钻石/铁）：原版不可挖，靠近自动产出
+    upg: { sharp: 0, prot: 0, gen: 0 },  // 个人强化：锋利(剑伤)/保护(减伤)/矿机(铁点产速)，各 2 级
     savedBag: null    // 进竞技场前的背包快照，退出时还原，不把永久世界的装备带进来
   };
 
@@ -1515,6 +1518,13 @@
     if (kind === 'apple') {
       g.fillStyle = '#d84343'; g.beginPath(); g.arc(24, 28, 14, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#6f9c3e'; g.fillRect(22, 6, 5, 11); g.fillRect(27, 9, 10, 5); return;
+    }
+    if (kind === 'gold_apple') {
+      // 金苹果：金色果身 + 高光 + 果梗绿叶（图集里没有，手绘）
+      g.fillStyle = '#c9921f'; g.beginPath(); g.arc(24, 28, 15, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#f6cf4a'; g.beginPath(); g.arc(22, 26, 12, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff3a8'; g.beginPath(); g.arc(18, 21, 4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#6f9c3e'; g.fillRect(23, 5, 5, 12); g.fillRect(28, 8, 10, 5); return;
     }
     if (kind === 'raw' || kind === 'cooked') {
       g.fillStyle = kind === 'raw' ? '#d98a92' : '#9a5a32';
@@ -2266,7 +2276,9 @@
   function updateEating(dt) {
     var slot = inv[hotbarIndex];
     var foodDef = slot && ITEMS[slot.id] && ITEMS[slot.id].kind === 'food' ? ITEMS[slot.id] : null;
-    var abort = !foodDef || food >= MAX_FOOD || !input.use || Math.hypot(input.mx, input.mz) > 0.15;
+    // 金苹果是拿来回血的：不饿也能吃；普通食物满饥饿就不能再塞
+    var 能吃 = !!foodDef && (food < MAX_FOOD || (foodDef.heal && hp < MAX_HP));
+    var abort = !能吃 || !input.use || Math.hypot(input.mx, input.mz) > 0.15;
     if (abort) {
       if (eatT > 0 && eatBarBox) eatBarBox.style.opacity = 0;
       eatT = 0;
@@ -2286,13 +2298,16 @@
       var 吃掉的 = slot.id;
       food = Math.min(MAX_FOOD, food + gain);
       saturation = Math.min(food, saturation + (foodDef.sat || 0));
+      var 回血 = 0;
+      if (foodDef.heal && hp < MAX_HP) { 回血 = Math.min(MAX_HP - hp, foodDef.heal); hp += 回血; }
       slot.n--;
       if (slot.n <= 0) inv[hotbarIndex] = null;
       eatT = 0;
       if (eatBarBox) eatBarBox.style.opacity = 0;
       saveDirty = true;
       renderHotbar(); renderVitals();
-      showTip('吃了' + itemName(吃掉的) + '，饥饿 +' + gain + '，饱和 +' + (foodDef.sat || 0));
+      if (foodDef.heal) showTip('吃了' + itemName(吃掉的) + '，生命 +' + Math.round(回血));
+      else showTip('吃了' + itemName(吃掉的) + '，饥饿 +' + gain + '，饱和 +' + (foodDef.sat || 0));
       sfx(520, 0.08, 'sine', 0.07);
     }
   }
@@ -2301,17 +2316,20 @@
   function eatSelected() {
     var slot = inv[hotbarIndex];
     if (!slot || !ITEMS[slot.id] || ITEMS[slot.id].kind !== 'food') return false;
-    if (food >= MAX_FOOD) { showTip('还不饿，留着待会儿吃'); return true; }
-    var 名 = itemName(slot.id);
     var def = ITEMS[slot.id];
+    if (food >= MAX_FOOD && !(def.heal && hp < MAX_HP)) { showTip(def.heal ? '生命已满，留着待会儿吃' : '还不饿，留着待会儿吃'); return true; }
+    var 名 = itemName(slot.id);
     var gain = def.food || 2;
     food = Math.min(MAX_FOOD, food + gain);
     saturation = Math.min(food, saturation + (def.sat || 0));
+    var 回血 = 0;
+    if (def.heal && hp < MAX_HP) { 回血 = Math.min(MAX_HP - hp, def.heal); hp += 回血; }
     slot.n--;
     if (slot.n <= 0) inv[hotbarIndex] = null;
     saveDirty = true;
     renderHotbar(); renderVitals();
-    showTip('吃了' + 名 + '，饥饿 +' + gain + '，饱和 +' + (def.sat || 0));
+    if (def.heal) showTip('吃了' + 名 + '，生命 +' + Math.round(回血));
+    else showTip('吃了' + 名 + '，饥饿 +' + gain + '，饱和 +' + (def.sat || 0));
     sfx(520, 0.08, 'sine', 0.07);
     return true;
   }
@@ -2450,7 +2468,7 @@
       if (BW.on) {
         bwOpenShop(true);
         placeCooldown = PLACE_COOLDOWN;
-        showTip('起床战争商店：木板 / 羊毛 / 铁镐 / 钻石剑，用铁和钻石购买');
+        showTip('起床战争商店：按 B 打开，方块 / 武器 / 护甲 / 工具 / 补给 / 强化都有');
         sfx(520, 0.06, 'triangle', 0.06);
         return true;
       }
@@ -2470,7 +2488,10 @@
     if (!slot || slot.n <= 0) { showTip('快捷栏这一格是空的'); return false; }
     // 食物不在这里吃：按住放置键由 updateEating 走 1.6 秒进食
     if (ITEMS[slot.id] && ITEMS[slot.id].kind === 'food') {
-      if (food >= MAX_FOOD) showTip('还不饿，留着待会儿吃');
+      var foodNow = ITEMS[slot.id];
+      if (food >= MAX_FOOD && !(foodNow.heal && hp < MAX_HP)) {
+        showTip(foodNow.heal ? '生命已满，留着待会儿吃' : '还不饿，留着待会儿吃');
+      }
       return false;
     }
     // 物品号和方块号是两套：床是物品 27、方块 16，这里要换成方块号再放
@@ -3267,7 +3288,8 @@
 
   function weaponDamage() {
     var d = ITEMS[selectedId()];
-    return (d && d.dmg) || 1;
+    // 起床战争商店的「锋利」强化：每级 +1 剑伤
+    return ((d && d.dmg) || 1) + (BW.on ? (BW.upg.sharp || 0) : 0);
   }
 
   function attack(silent) {
@@ -3562,7 +3584,7 @@
       var d = ITEMS[armor[k]];
       if (d && d.icon && d.icon.indexOf('diamond') > 0) tough++;
     }
-    return Math.min(0.8, armorPoints() * 0.04 + tough * 0.02);
+    return Math.min(0.8, armorPoints() * 0.04 + tough * 0.02 + (BW.on ? (BW.upg.prot || 0) * 0.06 : 0));
   }
   function toggleArmor(id) {
     if (id === undefined) id = selectedId();
@@ -3673,9 +3695,10 @@
     var sp = BW.spawn[BW.team];
     P.pos.set(sp[0], sp[1], sp[2]); P.vel.set(0, 0, 0);
     fallStartY = null; jumpStarted = false;
-    bwKit();   // 重生也用干净的统一装备，不残留上一命捡的东西
+    // 重生保留背包 / 护甲 / 资源（原版 BedWars 同样不清空，死亡一次把攒的钻清光太伤）
     dropPlayerToGround();
-    showTip('已重生 · 守住床，去拆对面的！');
+    renderVitals(); renderHotbar(); if (typeof renderArmorRow === 'function') renderArmorRow();
+    showTip('已重生 · 背包和装备都还在，去拆对面的床！');
   }
 
   // 死亡：背包里每隔一格掉一叠，留在死亡点的地上（原版全部掉，我们只掉一半，温和一点）。
@@ -4982,6 +5005,9 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    // 起床战争商店开着时，Esc 先关商店（别连带把背包/菜单一起处理）
+    var bws = document.getElementById('bwShop');
+    if (bws && !bws.classList.contains('hide')) { bws.classList.add('hide'); return; }
     关闭面板();
     var cb = document.getElementById('chatBox');
     if (cb && cb.classList.contains('on')) cb.classList.remove('on');
@@ -5886,6 +5912,7 @@
     BW.beds = [true, true]; BW.bedPos = [[], []];
     BW.alive = [true, true];
     BW.genAt = 0; BW.diamondAt = 0; BW.iron = 0; BW.diamonds = 0;
+    BW.upg = { sharp: 0, prot: 0, gen: 0 };
     // 关掉结算面板和商店，避免重置后还盖在画面上
     var res = document.getElementById('bwResult');
     if (res) res.classList.add('hide');
@@ -5971,9 +5998,11 @@
   }
   function bwTick(dt) {
     if (!BW.on || BW.eliminated || BW.won || BW.lost || BW.over) return;
+    // 「矿机加速」强化：每级让自家铁点产速 +25%（2s → 1.6s → 1.33s）
+    var 铁周期 = 2 / (1 + 0.25 * ((BW.upg && BW.upg.gen) || 0));
     BW.genAt += dt;
-    if (BW.genAt >= 2) {
-      BW.genAt -= 2;                       // 累积而不是清零，低帧率不吞时间
+    if (BW.genAt >= 铁周期) {
+      BW.genAt -= 铁周期;                  // 累积而不是清零，低帧率不吞时间
       var p = BW.genPos[BW.team];
       if (p && 资源点掉落数(p[0], p[1], p[2]) < 4) {
         dropLoot(22, 1, p[0], p[1], p[2]); // 铁锭掉在铁点上，走过去自动捡
@@ -6015,7 +6044,13 @@
     if (!el) return;
     if (forceOpen) el.classList.remove('hide');
     else el.classList.toggle('hide');
-    bwRenderShop();
+    if (!el.classList.contains('hide')) {
+      // 指针锁定时鼠标事件全落在画布上，点不到商品按钮：先解锁，关掉商店后点画面可重新锁定
+      if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      停止操作();
+      input.use = false;
+      bwRenderShop();
+    }
   }
 
   function 背包物品数(id) {
@@ -6023,43 +6058,198 @@
     for (var i = 0; i < INV_SIZE; i++) if (inv[i] && inv[i].id === id) n += inv[i].n;
     return n;
   }
+  function 背包能放(id, n) {
+    var room = 0;
+    for (var i = 0; i < INV_SIZE; i++) {
+      if (!inv[i]) room += STACK_MAX;
+      else if (inv[i].id === id) room += STACK_MAX - inv[i].n;
+    }
+    return room >= n;
+  }
   function __bwSetMat(id, n) {
     for (var i = 0; i < INV_SIZE; i++) if (inv[i] && inv[i].id === id) inv[i] = null;
     if (n > 0) addItem(id, n);
     renderHotbar(); bwRenderShop();
     return 背包物品数(id);
   }
+
+  /* ---------- 起床战争商店：分类商品表 ---------- */
+  // key 沿用旧版 data-buy 的命名（plank / wool / pick / apple / sword / armor），
+  // 旧脚本还能直接点；之后补了方块 / 护甲整套 / 工具 / 补给 / 强化 几类。
+  var BW_SHOP_CATS = [
+    { k: 'block',   n: '方块' },
+    { k: 'weapon',  n: '武器' },
+    { k: 'armor',   n: '护甲' },
+    { k: 'tool',    n: '工具' },
+    { k: 'food',    n: '补给' },
+    { k: 'upgrade', n: '强化' }
+  ];
+  var BW_SHOP = [
+    // 方块（铁）
+    { k: 'wool', cat: 'block', name: '羊毛 ×16', sub: '自家队色 · 搭路 / 床防', cost: 8, cur: 'iron',
+      icon: function () { return BW.team ? 77 : 76; }, giveN: 16 },
+    { k: 'plank', cat: 'block', name: '木板 ×16', sub: '搭路快 · 徒手 2 秒', cost: 4, cur: 'iron',
+      icon: 7, giveId: 7, giveN: 16 },
+    { k: 'cobble', cat: 'block', name: '圆石 ×12', sub: '床防 · 必须用镐挖', cost: 12, cur: 'iron',
+      icon: 9, giveId: 9, giveN: 12 },
+    // 武器
+    { k: 'sword_iron', cat: 'weapon', name: '铁剑', sub: '伤害 +2 · 比初始石剑强', cost: 12, cur: 'iron',
+      icon: 剑ID.iron, giveId: 剑ID.iron, giveN: 1, once: 剑ID.iron, betterId: 剑ID.diamond },
+    { k: 'sword', cat: 'weapon', name: '钻石剑', sub: '伤害 +2.5 · 最强剑', cost: 5, cur: 'diamond',
+      icon: 剑ID.diamond, giveId: 剑ID.diamond, giveN: 1, once: 剑ID.diamond },
+    // 护甲（整套，买完自动穿；只换掉比身上更差的部位）
+    { k: 'armor_chain', cat: 'armor', name: '锁链盔甲', sub: '整套 · 减伤约 48%', cost: 30, cur: 'iron',
+      icon: 护甲ID.chain.chest, set: 'chain' },
+    { k: 'armor_iron', cat: 'armor', name: '铁盔甲', sub: '整套 · 减伤约 60%', cost: 10, cur: 'diamond',
+      icon: 护甲ID.iron.chest, set: 'iron' },
+    { k: 'armor', cat: 'armor', name: '钻石盔甲', sub: '整套 · 减伤约 80%', cost: 14, cur: 'diamond',
+      icon: 护甲ID.diamond.chest, set: 'diamond' },
+    // 工具
+    { k: 'pick', cat: 'tool', name: '铁镐', sub: '挖圆石 / 床防 6 倍速', cost: 24, cur: 'iron',
+      icon: 57, giveId: 57, giveN: 1, once: 57, betterId: 25 },
+    { k: 'pick_diamond', cat: 'tool', name: '钻石镐', sub: '最快 · 8 倍速', cost: 4, cur: 'diamond',
+      icon: 25, giveId: 25, giveN: 1, once: 25 },
+    { k: 'axe_iron', cat: 'tool', name: '铁斧', sub: '拆木板 / 床防 6 倍速', cost: 12, cur: 'iron',
+      icon: 28, giveId: 28, giveN: 1, once: 28 },
+    // 补给
+    { k: 'apple', cat: 'food', name: '苹果 ×4', sub: '饥饿 +4 · 靠饱食回血', cost: 8, cur: 'iron',
+      icon: 19, giveId: 19, giveN: 4 },
+    { k: 'cooked', cat: 'food', name: '烤肉 ×4', sub: '饥饿 +8 · 饱食更久', cost: 12, cur: 'iron',
+      icon: 21, giveId: 21, giveN: 4 },
+    { k: 'goldapple', cat: 'food', name: '金苹果', sub: '吃下立刻回血 10 · 满血也能吃', cost: 2, cur: 'diamond',
+      icon: 64, giveId: 64, giveN: 1 },
+    // 强化（个人，整局有效，各 2 级）
+    { k: 'up_sharp', cat: 'upgrade', name: '锋利', sub: '每级剑伤 +1', cost: 4, cur: 'diamond',
+      icon: 剑ID.diamond, upg: 'sharp', maxLv: 2 },
+    { k: 'up_prot', cat: 'upgrade', name: '保护', sub: '每级减伤 +6%', cost: 4, cur: 'diamond',
+      icon: 护甲ID.iron.chest, upg: 'prot', maxLv: 2 },
+    { k: 'up_gen', cat: 'upgrade', name: '矿机加速', sub: '每级铁点产速 +25%', cost: 6, cur: 'diamond',
+      icon: 22, upg: 'gen', maxLv: 2 }
+  ];
+  var bwShopCat = 'block';
+
+  function bwShopItem(k) {
+    for (var i = 0; i < BW_SHOP.length; i++) if (BW_SHOP[i].k === k) return BW_SHOP[i];
+    return null;
+  }
+  function bwShopIconId(it) {
+    return typeof it.icon === 'function' ? it.icon() : it.icon;
+  }
+  // 护甲整套：身上有至少一个部位比新套差才值得买（已更强就不让花冤枉钱）
+  function bwArmorCanUpgrade(mat) {
+    for (var i = 0; i < 护甲部位.length; i++) {
+      var slot = 护甲部位[i].s;
+      var np = (ITEMS[护甲ID[mat][slot]] || {}).points || 0;
+      var cur = armor[slot] ? (ITEMS[armor[slot]] || {}) : null;
+      if (!cur || (cur.points || 0) < np) return true;
+    }
+    return false;
+  }
+  function bwWearSet(mat) {
+    // 只换掉比新件差的部位：已穿钻胸再买铁套不会把钻石胸拆掉
+    for (var i = 0; i < 护甲部位.length; i++) {
+      var slot = 护甲部位[i].s, id = 护甲ID[mat][slot];
+      var np = (ITEMS[id] || {}).points || 0;
+      var cur = armor[slot] ? ITEMS[armor[slot]] : null;
+      if (cur && (cur.points || 0) >= np) continue;
+      if (armor[slot]) addItem(armor[slot], 1);   // 旧件退回背包（放不下就算了）
+      armor[slot] = id;
+      armorDur[slot] = armorMax(id);
+    }
+    if (typeof renderArmorRow === 'function') renderArmorRow();
+  }
+  function bwShopTag(it) {
+    var tag = '', cls = '';
+    if (it.upg) {
+      var lv = BW.upg[it.upg] || 0;
+      tag = lv >= (it.maxLv || 2) ? '已满级' : ('Lv.' + lv + '/' + (it.maxLv || 2));
+      if (lv >= (it.maxLv || 2)) cls += ' done';
+    } else if (it.once && (背包物品数(it.once) > 0 || (it.betterId && 背包物品数(it.betterId) > 0))) {
+      tag = '已拥有'; cls += ' done';
+    } else if (it.set && !bwArmorCanUpgrade(it.set)) {
+      tag = '已更强'; cls += ' done';
+    }
+    if (背包物品数(it.cur === 'diamond' ? 23 : 22) < it.cost) cls += ' lack';
+    return { tag: tag, cls: cls };
+  }
+
   function bwRenderShop() {
-    var el = document.getElementById('bwIron');
-    if (el) el.textContent = 背包物品数(22);
+    var ironEl = document.getElementById('bwIron');
     var de = document.getElementById('bwDiamond');
+    if (ironEl) ironEl.textContent = 背包物品数(22);
     if (de) de.textContent = 背包物品数(23);
+    var ii = document.getElementById('bwIronIco');
+    var di = document.getElementById('bwDiamondIco');
+    if (ii) ii.src = iconURL(22);
+    if (di) di.src = iconURL(23);
+    var tabs = document.getElementById('bwTabs');
+    var grid = document.getElementById('bwShopGrid');
+    if (!tabs || !grid) return;
+    var th = '';
+    for (var c = 0; c < BW_SHOP_CATS.length; c++) {
+      var cat = BW_SHOP_CATS[c];
+      th += '<button class="bw-tab' + (cat.k === bwShopCat ? ' on' : '') + '" data-cat="' + cat.k + '">' +
+        cat.n + '</button>';
+    }
+    tabs.innerHTML = th;
+    var gh = '';
+    for (var j = 0; j < BW_SHOP.length; j++) {
+      var it = BW_SHOP[j];
+      if (it.cat !== bwShopCat) continue;
+      var st = bwShopTag(it);
+      var coin = it.cur === 'diamond' ? 23 : 22;
+      gh += '<button class="bw-item' + st.cls + '" data-buy="' + it.k + '">' +
+        '<img class="bw-ico" alt="" src="' + iconURL(bwShopIconId(it)) + '">' +
+        '<span class="bw-info"><span class="bw-nm">' + it.name +
+        (st.tag ? '<em>' + st.tag + '</em>' : '') + '</span>' +
+        '<span class="bw-sub">' + it.sub + '</span></span>' +
+        '<span class="bw-price"><img alt="" src="' + iconURL(coin) + '">' + it.cost + '</span>' +
+        '</button>';
+    }
+    grid.innerHTML = gh;
   }
 
   function bwBuy(what) {
-    // 商店花的是从资源点掉落物里捡到的铁锭/钻石，不是凭空加的计数
-    if (what === 'sword' || what === 'armor') {
-      var dcost = what === 'sword' ? 5 : 8;
-      if (!hasItem(23, dcost)) { showTip('钻石不够，去中岛钻石点捡掉落物'); return; }
-      takeItems(23, dcost);
-      if (what === 'sword') addItem(剑ID.diamond, 1);
-      else addItem(护甲ID.diamond.chest, 1);
-      bwRenderShop(); renderHotbar();
-      if (bagEl && !bagEl.classList.contains('hide')) renderBag();
-      showTip('购买成功');
+    if (!BW.on) return;
+    var it = bwShopItem(what);
+    if (!it) return;
+    function 失败(msg) { showTip(msg); sfx(180, 0.09, 'square', 0.05); }
+
+    // 一次性装备：背包里已有（或已有更高档）就不让重复买
+    if (it.once && (背包物品数(it.once) > 0 || (it.betterId && 背包物品数(it.betterId) > 0))) {
+      var 已有更好 = it.betterId && 背包物品数(it.betterId) > 0;
+      失败(已有更好 ? '已经有更好的装备了' : ('已经拥有' + it.name + '了'));
       return;
     }
-    var cost = { plank: 8, wool: 8, pick: 24, apple: 12 }[what];
-    if (!cost) return;
-    if (!hasItem(22, cost)) { showTip('铁锭不够，去自家资源点捡掉落物'); return; }
-    takeItems(22, cost);
-    if (what === 'plank') addItem(7, 16);
-    else if (what === 'wool') addItem(BW.team ? 77 : 76, 16);
-    else if (what === 'pick') addItem(57, 1);
-    else if (what === 'apple') addItem(19, 4);
-    bwRenderShop(); renderHotbar();
+    // 护甲整套：身上每件都不比新套差就拒绝
+    if (it.set && !bwArmorCanUpgrade(it.set)) { 失败('现在这套护甲已经不比' + it.name + '差了'); return; }
+    // 强化：满级拒绝
+    if (it.upg && (BW.upg[it.upg] || 0) >= (it.maxLv || 2)) { 失败(it.name + '已经满级了'); return; }
+
+    // 余额（商店只花从资源点捡到的铁锭 22 / 钻石 23）
+    var 币 = it.cur === 'diamond' ? 23 : 22;
+    var 币名 = it.cur === 'diamond' ? '钻石' : '铁锭';
+    var 有 = 背包物品数(币);
+    if (有 < it.cost) {
+      失败(币名 + '不够，还差 ' + (it.cost - 有) + '（去资源点捡掉落物）');
+      return;
+    }
+    // 背包空间（护甲直接穿、强化不占格子，不用查）
+    var gid = it.k === 'wool' ? (BW.team ? 77 : 76) : it.giveId;
+    if (gid && !背包能放(gid, it.giveN || 1)) { 失败('背包满了，先清个位置再买'); return; }
+
+    takeItems(币, it.cost);
+    if (it.upg) {
+      BW.upg[it.upg] = (BW.upg[it.upg] || 0) + 1;
+    } else if (it.set) {
+      bwWearSet(it.set);
+    } else {
+      addItem(gid, it.giveN || 1);
+    }
+    bwRenderShop(); renderHotbar(); renderVitals();
     if (bagEl && !bagEl.classList.contains('hide')) renderBag();
-    showTip('购买成功');
+    showTip('购买成功：' + it.name + (it.upg ? ' Lv.' + BW.upg[it.upg] + '/' + (it.maxLv || 2) : ''));
+    sfx(720, 0.07, 'triangle', 0.07);
   }
 
   function exportSave() {
@@ -7080,10 +7270,18 @@
   (function () {
     var el = document.getElementById('bwShop');
     if (!el) return;
-    var close = document.getElementById('bwShopClose');
-    if (close) close.addEventListener('click', function () { bwOpenShop(); });
-    Array.prototype.forEach.call(el.querySelectorAll('[data-buy]'), function (btn) {
-      btn.addEventListener('click', function () { bwBuy(btn.getAttribute('data-buy')); });
+    // 商品 / 分类都是动态渲染的：事件委托挂在面板上，点空白或「关闭」按钮都收起
+    el.addEventListener('click', function (e) {
+      var b = e.target;
+      while (b && b !== el && !(b.getAttribute && (b.getAttribute('data-buy') || b.getAttribute('data-cat')))) b = b.parentNode;
+      if (!b || b === el) { el.classList.add('hide'); return; }
+      var buy = b.getAttribute('data-buy'), cat = b.getAttribute('data-cat');
+      if (cat) { bwShopCat = cat; bwRenderShop(); return; }
+      if (buy) {
+        var it = bwShopItem(buy);
+        if (it) bwShopCat = it.cat;
+        bwBuy(buy);
+      }
     });
     // 顶栏触屏入口：BW 局内才显示，点一下开关商店
     var shopBtn = document.getElementById('btnShop');
@@ -7347,6 +7545,7 @@
         won: BW.won, lost: BW.lost, over: BW.over, eliminated: BW.eliminated,
         kills: BW.kills, resultVisible: !!(res && !res.classList.contains('hide')),
         resultTitle: (document.getElementById('bwResultTitle') || {}).textContent || '',
+        upg: { sharp: BW.upg.sharp, prot: BW.upg.prot, gen: BW.upg.gen },
         pos: [Math.round(P.pos.x * 10) / 10, Math.round(P.pos.y * 10) / 10, Math.round(P.pos.z * 10) / 10]
       };
     },

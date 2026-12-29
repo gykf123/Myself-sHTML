@@ -271,6 +271,61 @@
     background:rgba(120,170,230,.10);color:#bcd6f5;font-size:13px;letter-spacing:1.5px;font-weight:600;font-family:inherit}
   #btnJava:active{background:rgba(120,170,230,.24)}
 
+  /* ---------- 起床战争商店（分类 + 卡片 + 余额） ---------- */
+  #bwShop{background:rgba(6,10,14,.72)}
+  .bw-panel{width:min(640px,95vw);max-height:88vh;display:flex;flex-direction:column;gap:8px;
+    background:linear-gradient(180deg,#1b2632,#111923);border:1px solid rgba(255,255,255,.16);
+    border-radius:16px;padding:14px 14px 10px;box-shadow:0 24px 70px rgba(0,0,0,.6);color:#eaf2ff;text-align:left}
+  .bw-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .bw-title{font-size:16px;font-weight:800;letter-spacing:1px;flex:1;white-space:nowrap}
+  .bw-purse{display:flex;gap:8px;font-size:13px;color:#cfe0ee}
+  .bw-purse span{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:9px;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);white-space:nowrap}
+  .bw-purse img{width:18px;height:18px;image-rendering:pixelated}
+  .bw-purse b{font-size:14px;color:#ffd76b}
+  #bwShopClose{flex:none;padding:6px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.18);
+    background:rgba(255,255,255,.08);color:#dbe8f5;font-size:12px;font-family:inherit;cursor:pointer}
+  #bwShopClose:active{background:rgba(255,255,255,.2)}
+  .bw-tabs{display:flex;gap:5px;flex-wrap:wrap}
+  .bw-tab{padding:7px 13px;border-radius:9px;border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.05);color:#b9c9d8;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap}
+  .bw-tab.on{background:linear-gradient(180deg,#9ee87a,#5cb43c);color:#08210c;font-weight:700;border-color:transparent}
+  .bw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;
+    overflow-y:auto;padding:2px;align-content:start;min-height:180px}
+  .bw-item{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:11px;text-align:left;
+    border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.06);color:#eaf2ff;cursor:pointer;
+    font-family:inherit;min-width:0}
+  .bw-item:hover{background:rgba(255,255,255,.11);border-color:rgba(158,232,122,.45)}
+  .bw-item:active{transform:translateY(1px)}
+  .bw-ico{flex:none;width:38px;height:38px;image-rendering:pixelated;border-radius:8px;background:rgba(0,0,0,.22);padding:2px}
+  .bw-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .bw-nm{font-size:13.5px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bw-nm em{font-style:normal;font-size:10px;font-weight:600;margin-left:5px;padding:1px 5px;border-radius:5px;
+    background:rgba(255,215,107,.18);color:#ffd76b}
+  .bw-sub{font-size:10.5px;color:#9fb3c8;line-height:1.3;white-space:normal;overflow:hidden;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .bw-price{flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:12.5px;font-weight:700;color:#cfe0ee}
+  .bw-price img{width:16px;height:16px;image-rendering:pixelated}
+  .bw-item.lack .bw-price{color:#ff8b7d}
+  .bw-item.done{opacity:.55}
+  .bw-item.done .bw-nm em{background:rgba(158,232,122,.18);color:#a7e88a}
+  .bw-foot{font-size:11px;color:#8fa4b8;line-height:1.5;padding-top:2px;border-top:1px dashed rgba(255,255,255,.1)}
+  .bw-foot b{color:#c8f0a8}
+  @media (max-width:600px),(max-height:520px){
+    .bw-panel{padding:10px;gap:6px;max-height:94vh}
+    .bw-head{gap:6px}
+    .bw-title{font-size:14px;flex:0 0 auto;letter-spacing:0}
+    .bw-purse{gap:5px;font-size:11.5px}
+    .bw-purse span{padding:2px 6px}
+    .bw-purse img{width:15px;height:15px}
+    #bwShopClose{padding:5px 9px;font-size:11px}
+    .bw-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+    .bw-ico{width:30px;height:30px}
+    .bw-nm{font-size:12px}
+    .bw-sub{font-size:10px}
+    .bw-foot{display:none}
+  }
+
   /* 矮屏：开始页收紧，保证按钮在屏内 */
   @media (max-height:430px){
     #start{padding:8px}
@@ -689,23 +744,20 @@
   </div>
 </div>
 
-<!-- 起床战争商店：B 键打开，用资源点收的铁锭换装备 -->
+<!-- 起床战争商店：B 键 / 顶栏图标打开，商品由 game.js 的 BW_SHOP 动态渲染 -->
 <div class="overlay hide" id="bwShop">
-  <div class="panel craft-panel" style="padding:16px;min-width:280px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <b style="font-size:15px">起床战争 · 商店</b>
-      <button id="bwShopClose" style="font-size:11px;padding:4px 10px">关 闭</button>
+  <div class="bw-panel">
+    <div class="bw-head">
+      <div class="bw-title">起床战争 · 商店</div>
+      <div class="bw-purse">
+        <span><img id="bwIronIco" alt=""><b id="bwIron">0</b> 铁锭</span>
+        <span><img id="bwDiamondIco" alt=""><b id="bwDiamond">0</b> 钻石</span>
+      </div>
+      <button id="bwShopClose">关 闭</button>
     </div>
-    <div style="font-size:12px;margin-bottom:6px">铁锭：<b id="bwIron">0</b>（自家铁点每 2 秒吐 1 个，走过去捡）</div>
-    <div style="font-size:12px;margin-bottom:10px">钻石：<b id="bwDiamond">0</b>（中岛 15 秒 / 对角岛 30 秒，走过去捡）</div>
-    <div style="display:grid;gap:6px">
-      <button data-buy="plank">木板 ×16 — 8 铁</button>
-      <button data-buy="wool">自家羊毛 ×16 — 8 铁</button>
-      <button data-buy="pick">铁镐 ×1 — 24 铁</button>
-      <button data-buy="apple">苹果 ×4 — 12 铁</button>
-      <button data-buy="sword">钻石剑 ×1 — 5 钻</button>
-      <button data-buy="armor">钻石胸甲 ×1 — 8 钻</button>
-    </div>
+    <div class="bw-tabs" id="bwTabs"></div>
+    <div class="bw-grid" id="bwShopGrid"></div>
+    <div class="bw-foot">按 <b>B</b> 开关商店 · 点空白 / Esc 关闭 · 护甲买完整套自动穿 · 铁在自家铁点、钻石在中岛 / 对角岛</div>
   </div>
 </div>
 
@@ -914,7 +966,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261227a"></script>
+<script src="game.js?v=20261229a"></script>
 <script src="sandbox-gate.js?v=20261227a"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。
