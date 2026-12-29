@@ -1474,6 +1474,29 @@
     started: false, lookId: null, stickId: null, lastX: 0, lastY: 0
   };
 
+  /* 键鼠：打开背包/工作台/商店等界面时退出鼠标锁定，把光标还给玩家，
+     否则界面看得见却点不到，还得先按 Esc 解锁。
+     自己主动解锁时不弹「已退出鼠标锁定」提示；界面全关后再提示要点回画面。 */
+  var 因面板解锁 = false, 静默解锁 = false;
+  function 释放鼠标锁定() {
+    if (!document.pointerLockElement || !document.exitPointerLock) return;
+    静默解锁 = true;
+    因面板解锁 = true;
+    document.exitPointerLock();
+  }
+  function 重置视角提示() {
+    if (!因面板解锁) return;
+    因面板解锁 = false;
+    if (!input.started || 触摸设备 || document.pointerLockElement) return;
+    // 还有其他界面开着（比如结算面板）：光标本来就该留着，不提示
+    var ids = ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach', 'bwShop', 'bwResult'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && !el.classList.contains('hide')) return;
+    }
+    showTip('点击画面继续转视角');
+  }
+
   /* 起床战争（BEDWARS 房间）：规则全在客户端，走中继通用转发，不碰服务端存档 */
   var BW = {
     on: false, team: 0, beds: [true, true], bedPos: [[], []],
@@ -1841,9 +1864,11 @@
     document.addEventListener('pointerlockchange', function () {
       if (document.pointerLockElement === canvas) {
         input.lookId = null;   // 锁定后走 movementX 自由视角，不再用拖动
+        因面板解锁 = false;    // 玩家自己点回画面锁上了
       } else {
         input.lookId = null;
-        if (input.started && !触摸设备) showTip('已退出鼠标锁定，点击画面继续转视角');
+        if (静默解锁) 静默解锁 = false;   // 打开界面时主动解锁，不弹提示
+        else if (input.started && !触摸设备) showTip('已退出鼠标锁定，点击画面继续转视角');
       }
     });
     document.addEventListener('mousemove', function (e) {
@@ -1948,7 +1973,14 @@
         selectHotbar(+e.code.slice(5) - 1);
         return;
       }
-      if (e.code === 'KeyE') { document.getElementById('btnBag').click(); return; }
+      if (e.code === 'KeyE') {
+        if (!e.repeat) {
+          // 原版：E 开关背包；已经开着再按一次就关掉
+          if (bagEl && !bagEl.classList.contains('hide')) 关闭面板();
+          else document.getElementById('btnBag').click();
+        }
+        return;
+      }
       if (e.code === 'KeyB' && !e.repeat && BW.on) { bwOpenShop(); return; }
       if (e.code === 'KeyQ' && !e.repeat && heldItem) {
         // MC：背包里按 Q 丢掉手上那一叠
@@ -4852,8 +4884,9 @@
     input.mx = 0; input.mz = 0; input.use = false;
     renderBag();
     bagEl.classList.remove('hide');
+    释放鼠标锁定();
   });
-  document.getElementById('bagClose').addEventListener('click', closeBag);
+  document.getElementById('bagClose').addEventListener('click', function () { closeBag(); 重置视角提示(); });
   SLOT_BOXES.forEach(function (box) { box.addEventListener('pointerup', bagTap); });
   // 护甲槽：点一下穿/脱（拖过去也能穿，见 bindArmorDrag）
   var armorRowEl = document.getElementById('armorRow');
@@ -4885,9 +4918,11 @@
     input.mine = false; input.jump = false; input.sneak = false; input.run = false; input.mx = 0; input.mz = 0;
     bagEl.classList.add('hide');
     menuEl.classList.remove('hide');
+    释放鼠标锁定();
   });
   document.getElementById('mClose').addEventListener('click', function () {
     menuEl.classList.add('hide');
+    重置视角提示();
   });
   document.getElementById('mHome').addEventListener('click', function () {
     saveGame();
@@ -4981,6 +5016,7 @@
   function 显示面板(id) {
     停止操作();
     input.use = false;
+    释放鼠标锁定();                 // 面板要能点：先把光标还给键鼠玩家
     if (id !== 'bag') closeBag();   // 离开背包：手上拿着的东西先放回去
     ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'].forEach(function (k) {
       var el = document.getElementById(k);
@@ -4996,6 +5032,7 @@
       if (el) el.classList.add('hide');
     });
     achPanelOpen = false;
+    重置视角提示();
   }
 
   // 点遮罩空白处、按 Esc 都能退出面板，和常见游戏一致
@@ -5007,7 +5044,7 @@
     if (e.key !== 'Escape') return;
     // 起床战争商店开着时，Esc 先关商店（别连带把背包/菜单一起处理）
     var bws = document.getElementById('bwShop');
-    if (bws && !bws.classList.contains('hide')) { bws.classList.add('hide'); return; }
+    if (bws && !bws.classList.contains('hide')) { bwCloseShop(); return; }
     关闭面板();
     var cb = document.getElementById('chatBox');
     if (cb && cb.classList.contains('on')) cb.classList.remove('on');
@@ -5979,8 +6016,8 @@
       if (tm) tm.textContent = BW.team ? '蓝队' : '红队';
       res.classList.remove('hide');
     }
-    var shop = document.getElementById('bwShop');
-    if (shop) shop.classList.add('hide');
+    bwCloseShop();
+    释放鼠标锁定();   // 结算面板要能点「再来一局 / 退出房间」
     停止操作();
   }
 
@@ -6037,16 +6074,24 @@
     b.classList.toggle('hide', !show);
   }
 
+  function bwCloseShop() {
+    var el = document.getElementById('bwShop');
+    if (!el || el.classList.contains('hide')) return;
+    el.classList.add('hide');
+    重置视角提示();
+  }
+
   // forceOpen=true 用于「对着工作台使用」：无论当前开关状态都打开，避免连点变成关闭。
   function bwOpenShop(forceOpen) {
     if (!BW.on || BW.eliminated) return;
     var el = document.getElementById('bwShop');
     if (!el) return;
     if (forceOpen) el.classList.remove('hide');
-    else el.classList.toggle('hide');
+    else if (el.classList.contains('hide')) el.classList.remove('hide');
+    else { bwCloseShop(); return; }
     if (!el.classList.contains('hide')) {
       // 指针锁定时鼠标事件全落在画布上，点不到商品按钮：先解锁，关掉商店后点画面可重新锁定
-      if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      释放鼠标锁定();
       停止操作();
       input.use = false;
       bwRenderShop();
@@ -7274,7 +7319,7 @@
     el.addEventListener('click', function (e) {
       var b = e.target;
       while (b && b !== el && !(b.getAttribute && (b.getAttribute('data-buy') || b.getAttribute('data-cat')))) b = b.parentNode;
-      if (!b || b === el) { el.classList.add('hide'); return; }
+      if (!b || b === el) { bwCloseShop(); return; }
       var buy = b.getAttribute('data-buy'), cat = b.getAttribute('data-cat');
       if (cat) { bwShopCat = cat; bwRenderShop(); return; }
       if (buy) {
