@@ -47,6 +47,11 @@
   #eatbar{position:absolute;left:50%;top:calc(50% + 34px);width:64px;height:5px;margin-left:-32px;
     background:rgba(0,0,0,.45);border-radius:3px;overflow:hidden;opacity:0;transition:opacity .12s}
   #eatbar i{display:block;height:100%;width:0;background:#f0e2b8}
+  /* 攻击冷却指示条：原版 1.9+ 准星下方的小剑，这里用一条进度条表示冷却完成度 */
+  #atkbar{position:absolute;left:50%;top:calc(50% + 22px);width:44px;height:4px;margin-left:-22px;
+    background:rgba(0,0,0,.5);border-radius:2px;overflow:hidden;opacity:0;transition:opacity .12s}
+  #atkbar i{display:block;height:100%;width:0;background:#c9c9c9}
+  #atkbar.ready i{background:#ffffff;box-shadow:0 0 4px rgba(255,255,255,.8)}
 
   #stats{position:absolute;left:10px;top:8px;font-size:11px;line-height:1.5;color:#fff;
     text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums;opacity:.8}
@@ -618,6 +623,7 @@
 
 <div id="hud">
   <div id="crosshair"></div>
+  <div id="atkbar"><i></i></div>
   <div id="minebar"><i></i></div>
   <div id="eatbar"><i></i></div>
   <div id="dmgflash"></div>
@@ -966,7 +972,7 @@
 <script src="/visit.js?v=20261107"></script>
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
-<script src="game.js?v=20261229b"></script>
+<script src="game.js?v=20261230a"></script>
 <script src="sandbox-gate.js?v=20261227a"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

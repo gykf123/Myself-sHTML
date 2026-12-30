@@ -71,37 +71,41 @@
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
   // speed 是原版「对正确方块」的倍率：木 2 / 石 4 / 铁 6 / 钻石 8。
-  // 我们原本的 2.1/3.2/4.6 太粗，石镐只比木镐快一点，挖石头体感几乎没有差别。
   // tier：能不能挖出这件矿石（原版木镐挖不出铁，铁镐挖不出钻石）。
+  // dmg / attackSpeed 严格按 Java 原版 wiki（攻击速度 & 攻击伤害表）：
+  //   剑 1.6：木/金 4 · 石 5 · 铁 6 · 钻 7
+  //   镐 1.2：木 2 · 石 3 · 铁 4 · 钻 5
+  //   斧：木/石/金 0.8 · 铁 0.9 · 钻 1.0；伤害 木/金 7 · 石/铁/钻 9
+  //   徒手与其他物品：攻速 4、伤害 1（weaponDamage() 兜底）
   var ITEMS = {
     16: { name: '木棍',   icon: 'stick',  kind: 'mat' },
-    17: { name: '木镐',   icon: 'wood',   kind: 'tool', tool: 'pick', speed: 2, tier: 1 },
-    18: { name: '石镐',   icon: 'stone',  kind: 'tool', tool: 'pick', speed: 4, tier: 2 },
+    17: { name: '木镐',   icon: 'wood',   kind: 'tool', tool: 'pick', speed: 2, tier: 1, dmg: 2, attackSpeed: 1.2 },
+    18: { name: '石镐',   icon: 'stone',  kind: 'tool', tool: 'pick', speed: 4, tier: 2, dmg: 3, attackSpeed: 1.2 },
     19: { name: '苹果',   icon: 'apple',  kind: 'food', food: 4,   sat: 2.4, eat: 1.6 },
     20: { name: '生肉',   icon: 'raw',    kind: 'food', food: 1,   sat: 0.6, eat: 1.6, cooked: 21 },
     21: { name: '烤肉',   icon: 'cooked', kind: 'food', food: 8,   sat: 12.8, eat: 1.6 },
     22: { name: '铁锭',   icon: 'iron',   kind: 'mat' },
     23: { name: '钻石',   icon: 'diamond',kind: 'mat' },
     24: { name: '煤炭',   icon: 'coal',   kind: 'mat' },
-    25: { name: '钻石镐', icon: 'diamond',kind: 'tool', tool: 'pick', speed: 8, tier: 4 },
-    57: { name: '铁镐',   icon: 'iron',   kind: 'tool', tool: 'pick', speed: 6, tier: 3 },
+    25: { name: '钻石镐', icon: 'diamond',kind: 'tool', tool: 'pick', speed: 8, tier: 4, dmg: 5, attackSpeed: 1.2 },
+    57: { name: '铁镐',   icon: 'iron',   kind: 'tool', tool: 'pick', speed: 6, tier: 3, dmg: 4, attackSpeed: 1.2 },
     26: { name: '金锭',   icon: 'gold',   kind: 'mat' },
     27: { name: '床',     icon: 'bed',    kind: 'bed', place: 16 },
-    28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3 },
+    28: { name: '铁斧',   icon: 'iron',   kind: 'tool', tool: 'axe', speed: 6, tier: 3, dmg: 9, attackSpeed: 0.9 },
     29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 },
     58: { name: '火把',   icon: 'torch',  kind: 'mat',  place: 75 },
     // 起床战争商店：金苹果（钻石买的急救食物，满饥饿也能吃，吃完立刻回血）
     64: { name: '金苹果', icon: 'gold_apple', kind: 'food', food: 6, sat: 9.6, eat: 1.2, heal: 10, golden: true }
   };
 
-  // MC 原版武器/护甲。剑的 dmg 是相对徒手的额外伤害；护甲点数和原版一致。
-  // 材质：木/石/铁/金/钻石，护甲有头、胸、腿、靴四件。
+  // MC 原版武器/护甲。剑的 dmg 是「攻击伤害总值」（含徒手 1 点），剑攻速 1.6；
+  // 斧/镐的 dmg + attackSpeed 见上。护甲点数和原版一致：皮革 7、链甲/金 11/12、铁 15、钻石 20。
   var 武器材质 = [
-    { k: 'wood', n: '木', mat: 7, dmg: 1,   tier: 1, color: '#a07a45' },
-    { k: 'stone', n: '石', mat: 9, dmg: 1.5, tier: 2, color: '#999999' },
-    { k: 'iron', n: '铁', mat: 22, dmg: 2, tier: 3, color: '#d9d9d9' },
-    { k: 'gold', n: '金', mat: 26, dmg: 1,   tier: 2, color: '#e8c84f' },
-    { k: 'diamond', n: '钻石', mat: 23, dmg: 2.5, tier: 4, color: '#63d9d0' }
+    { k: 'wood', n: '木', mat: 7, dmg: 4,   tier: 1, color: '#a07a45', axeDmg: 7, axeSpeed: 0.8 },
+    { k: 'stone', n: '石', mat: 9, dmg: 5,   tier: 2, color: '#999999', axeDmg: 9, axeSpeed: 0.8 },
+    { k: 'iron', n: '铁', mat: 22, dmg: 6,   tier: 3, color: '#d9d9d9', axeDmg: 9, axeSpeed: 0.9 },
+    { k: 'gold', n: '金', mat: 26, dmg: 4,   tier: 2, color: '#e8c84f', axeDmg: 7, axeSpeed: 1.0 },
+    { k: 'diamond', n: '钻石', mat: 23, dmg: 7,   tier: 4, color: '#63d9d0', axeDmg: 9, axeSpeed: 1.0 }
   ];
   var 护甲材质 = [
     { k: 'leather', n: '皮革', mat: 55, pts: [1, 3, 2, 1], color: '#9a6b3f' },
@@ -122,7 +126,7 @@
       var w = 武器材质[i];
       剑ID[w.k] = id;
       ITEMS[id++] = { name: w.n + '剑', icon: 'sword_' + w.k, kind: 'weapon',
-        dmg: w.dmg, tier: w.tier, color: w.color };
+        dmg: w.dmg, attackSpeed: 1.6, tier: w.tier, color: w.color };
     }
     for (i = 0; i < 武器材质.length; i++) {
       var a = 武器材质[i];
@@ -130,6 +134,7 @@
       斧ID[a.k] = id;
       ITEMS[id++] = { name: a.n + '斧', icon: 'axe_' + a.k, kind: 'tool',
         tool: 'axe', speed: a.tier === 4 ? 8 : a.tier === 3 ? 6 : a.tier === 2 ? 4 : 2,
+        dmg: a.axeDmg, attackSpeed: a.axeSpeed,
         tier: a.tier, color: a.color };
     }
     for (i = 0; i < 护甲材质.length; i++) {
@@ -1427,6 +1432,7 @@
   // 所以按 (v+g·dt/2)²/(2g) ≈ 1.25 反解，取 8.62 在 P 栈负载 15~40fps 下实测都是 1.25~1.28 格。
   var JUMP = 8.62;
   var sprinting = false, sprintHold = 0, walkBob = 0;
+  var 击退窗口 = 0;   // 玩家被击退后的短暂失控时间（秒）
   var jumpLatched = false;   // 这次按键已经用过跳跃，落地前不再触发（原版也不支持按住连跳）
   var fallStartY = null;     // 起跳/踩空时的 Y，用来算下落高度
   var jumpStarted = false;   // 这次离地是主动起跳（要扣掉跳跃弧高），还是走空了
@@ -1486,6 +1492,9 @@
   }
   function 重置视角提示() {
     if (!因面板解锁) return;
+    // 聊天框开着时先别提示：聊天要按 Enter/T 关闭后才回到游戏
+    var cb0 = document.getElementById('chatBox');
+    if (cb0 && cb0.classList.contains('chatOn')) return;
     因面板解锁 = false;
     if (!input.started || 触摸设备 || document.pointerLockElement) return;
     // 还有其他界面开着（比如结算面板）：光标本来就该留着，不提示
@@ -1854,6 +1863,13 @@
         return;
       }
       if (!input.started) return;
+      // 聊天框开着时点画面 = 关聊天并重新锁定视角（否则要按两下才能回到游戏）
+      var cbNow = document.getElementById('chatBox');
+      if (cbNow && cbNow.classList.contains('chatOn')) {
+        if (typeof 关闭聊天框 === 'function') 关闭聊天框();
+        if (document.pointerLockElement !== canvas && canvas.requestPointerLock) canvas.requestPointerLock();
+        return;
+      }
       // 没锁定时，这一下只用来锁鼠标，不当前进
       if (document.pointerLockElement !== canvas) {
         if (canvas.requestPointerLock) canvas.requestPointerLock();
@@ -1965,8 +1981,11 @@
     var down = {};
     document.addEventListener('keydown', function (e) {
       if (!input.started) return;
+      if (e.isComposing || e.keyCode === 229) return;   // 输入法组字中，别把按键当游戏键
       var t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      // 聊天框输入中：除 T（关闭聊天）外，WASD/空格/数字等全部让给输入框
+      if (聊天输入中()) { if (e.code === 'KeyT' && !e.repeat) { e.preventDefault(); 关闭聊天框(); } return; }
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4' ||
           e.code === 'Digit5' || e.code === 'Digit6' || e.code === 'Digit7' || e.code === 'Digit8' ||
           e.code === 'Digit9') {
@@ -1982,6 +2001,12 @@
         return;
       }
       if (e.code === 'KeyB' && !e.repeat && BW.on) { bwOpenShop(); return; }
+      if (e.code === 'KeyT' && !e.repeat) {
+        // 原版：T 打开聊天框并聚焦输入框；聊天框开着时再按 T 关闭
+        e.preventDefault();
+        切换聊天框();
+        return;
+      }
       if (e.code === 'KeyQ' && !e.repeat && heldItem) {
         // MC：背包里按 Q 丢掉手上那一叠
         dropLoot(heldItem.id, heldItem.n, P.pos.x, P.pos.y + 0.5, P.pos.z);
@@ -2002,6 +2027,7 @@
       }
     });
     document.addEventListener('keyup', function (e) {
+      if (聊天输入中()) { input.mx = 0; input.mz = 0; e.code === 'Space' && (input.jump = false); return; }
       if (e.code === 'Space') { input.jump = false; return; }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { input.run = false; return; }
       if (e.code === 'ControlLeft' || e.code === 'KeyC') { input.sneak = false; return; }
@@ -2073,7 +2099,6 @@
   var mineKey = '';
   var mineTickT = 0;        // 距离上一次「敲击」的秒数，每 0.25 秒一次，和原版连击音一致
   var MINE_TICK = 0.25;
-  var attackCd = 0;         // 挥击冷却：按住摧毁键打生物时按节奏连击，不会一帧一刀
 
   function aimOrigin() {
     // 第三人称镜头在身后，挖掘/放置仍从玩家眼睛发出，不然会挖到背后
@@ -2201,14 +2226,16 @@
 
   function doMine(dt) {
     if (挖掘提示冷却 > 0) 挖掘提示冷却 -= dt;
-    if (attackCd > 0) attackCd -= dt;
+    // 攻击冷却：按真实时间走（原版 T 刻 = 20/攻速）。任何一次出刀都会重置它（见 attack）
+    if (atkT < 10) atkT += dt;
     // 松开立刻归零：原版松手进度条马上消失，下次按住从头开始
     if (!input.mine) { if (mineTimer || mineKey) mineReset(); return; }
     // 原版：准星对着生物时优先打生物，不挖它身后的方块；按住则按冷却连击
     var mobHit = attackTarget();
     if (mobHit) {
       if (mineTimer || mineKey) mineReset();
-      if (attackCd <= 0) { attack(true); attackCd = 0.3; }
+      // 冷却没到就空挥一次（原版按住左键也会按武器节奏连续挥，不会每帧出刀）
+      attack(true);
       return;
     }
     var hit = currentHit();
@@ -2292,6 +2319,7 @@
       }
       saveDirty = true;
       renderHotbar();
+      atkT = 0;   // 原版：挖掉一个方块会重置攻击冷却
       swing();
       sfx(hit.id === 3 || hit.id === 9 || (hit.id >= 10 && hit.id <= 14) ? 180 : 320, 0.07, 'square', 0.09);
       vibrate(12);
@@ -2752,13 +2780,15 @@
 
   // 生物种类表：slime/cave 的数值和老版本逐项一致，新增怪不改已有手感。
   // 掉落物复用现有物品号：20 生肉、16 木棍（当骨头/线）、24 煤炭（当火药）。
+  // hp / dmg 按 Minecraft Wiki（Java 版）普通难度定：僵尸 20 血 3 伤、骷髅 20 血 2 伤（近战）、
+  // 苦力怕 20 血 4 伤（爆炸 43，这里近战按 4 近似）、蜘蛛 16 血 2 伤、洞穴蜘蛛 12 血 2 伤、史莱姆 16/4/1 血 4/2/0 伤
   var MOB_TYPES = {
-    slime:    { color: 0x5fbf3e, sx: 0.82, sy: 0.72, sz: 0.82, by: 0.36, ey: 0.46, my: 0.27, ez: 0.42, hp: 3, half: 0.42, h: 0.78, dmg: 2, speed: 1.35, drop: 20, part: '#76cf4f', tex: 'slime' },
-    cave:     { color: 0x8a76b5, sx: 0.92, sy: 0.82, sz: 0.92, by: 0.41, ey: 0.51, my: 0.30, ez: 0.42, hp: 4, half: 0.46, h: 0.86, dmg: 3, speed: 2.3,  drop: 20, part: '#a98be0', tex: 'cave' },
-    zombie:   { color: 0x4f8f5b, sx: 0.82, sy: 0.98, sz: 0.82, by: 0.49, ey: 0.66, my: 0.40, ez: 0.42, hp: 6, half: 0.42, h: 1.0,  dmg: 3, speed: 1.35, drop: 20, part: '#6fbf7c', tex: 'zombie' },
-    skeleton: { color: 0xe0e0d8, sx: 0.74, sy: 1.00, sz: 0.74, by: 0.50, ey: 0.68, my: 0.42, ez: 0.38, hp: 5, half: 0.38, h: 1.0,  dmg: 2, speed: 1.7,  drop: 16, part: '#f2f2e8', tex: 'skeleton' },
-    spider:   { color: 0x4a3628, sx: 1.10, sy: 0.62, sz: 1.10, by: 0.31, ey: 0.40, my: 0.26, ez: 0.56, hp: 5, half: 0.55, h: 0.7,  dmg: 3, speed: 2.1,  drop: 16, part: '#6d5340', tex: 'spider' },
-    creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 5, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f', tex: 'creeper' }
+    slime:    { color: 0x5fbf3e, sx: 0.82, sy: 0.72, sz: 0.82, by: 0.36, ey: 0.46, my: 0.27, ez: 0.42, hp: 16, half: 0.42, h: 0.78, dmg: 4, speed: 1.35, drop: 20, part: '#76cf4f', tex: 'slime' },
+    cave:     { color: 0x8a76b5, sx: 0.92, sy: 0.82, sz: 0.92, by: 0.41, ey: 0.51, my: 0.30, ez: 0.42, hp: 12, half: 0.46, h: 0.86, dmg: 2, speed: 2.3,  drop: 20, part: '#a98be0', tex: 'cave' },
+    zombie:   { color: 0x4f8f5b, sx: 0.82, sy: 0.98, sz: 0.82, by: 0.49, ey: 0.66, my: 0.40, ez: 0.42, hp: 20, half: 0.42, h: 1.0,  dmg: 3, speed: 1.35, drop: 20, part: '#6fbf7c', tex: 'zombie' },
+    skeleton: { color: 0xe0e0d8, sx: 0.74, sy: 1.00, sz: 0.74, by: 0.50, ey: 0.68, my: 0.42, ez: 0.38, hp: 20, half: 0.38, h: 1.0,  dmg: 2, speed: 1.7,  drop: 16, part: '#f2f2e8', tex: 'skeleton' },
+    spider:   { color: 0x4a3628, sx: 1.10, sy: 0.62, sz: 1.10, by: 0.31, ey: 0.40, my: 0.26, ez: 0.56, hp: 16, half: 0.55, h: 0.7,  dmg: 2, speed: 2.1,  drop: 16, part: '#6d5340', tex: 'spider' },
+    creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 20, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f', tex: 'creeper' }
   };
 
   /* ---- 怪物贴图：按 MC 原版 64×64 皮肤的「正面/侧面/背面/顶面」思路画，而不是一张图糊满 -
@@ -3027,6 +3057,7 @@
       kind: kind, dmg: T.dmg, speed: T.speed,
       drop: T.drop,
       hurt: 0, onGround: false, stuck: 0, jumpCd: 0, boostT: 0,
+      hurtT: 0, lastHurt: 0,   // 受击后伤害免疫：0.5 秒内只结算比上次更高的差值（原版）
       atkWind: 0, atkAnim: 0, walkPh: Math.random() * 6.28, walkAmt: 0, squash: 0
     };
   }
@@ -3170,23 +3201,38 @@
         mobs.splice(i, 1);
         continue;
       }
-      m.t -= dt;
-      if (m.t <= 0) {
-        m.t = 1.6 + Math.random() * 2.4;
-        if (Math.random() < 0.28) { m.dx = 0; m.dz = 0; }
-        else {
-          var ang = Math.random() * Math.PI * 2;
-          m.dx = Math.cos(ang) * m.speed;
-          m.dz = Math.sin(ang) * m.speed;
+      // 受击后伤害免疫 0.5 秒（原版）：期间只结算更高的差值，递减后可以再正常受伤
+      if (m.hurtT > 0) {
+        m.hurtT -= dt;
+        if (m.hurtT <= 0) { m.hurtT = 0; m.lastHurt = 0; }
+      }
+      // 被击退后的失控窗口：本帧速度由击退决定，AI 不抢方向；同时做船只阻力式减速
+      if (m.击退中 > 0) {
+        m.击退中 -= dt;
+        var 阻 = Math.exp(-6.5 * dt);
+        m.dx *= 阻; m.dz *= 阻;
+        if (m.击退中 <= 0) m.t = 0;   // 窗口结束立即重新选方向，别继续滑
+      } else {
+        m.t -= dt;
+        if (m.t <= 0) {
+          m.t = 1.6 + Math.random() * 2.4;
+          if (Math.random() < 0.28) { m.dx = 0; m.dz = 0; }
+          else {
+            var ang = Math.random() * Math.PI * 2;
+            m.dx = Math.cos(ang) * m.speed;
+            m.dz = Math.sin(ang) * m.speed;
+          }
+        }
+        // 靠近玩家时追过来（被击退时只被推走，不追）
+        var dpx = P.pos.x - m.pos.x, dpz = P.pos.z - m.pos.z;
+        var dp = Math.hypot(dpx, dpz);
+        if (dp < 9 && dp > 0.85) {
+          m.dx = (dpx / dp) * (m.speed * 1.5);
+          m.dz = (dpz / dp) * (m.speed * 1.5);
         }
       }
-      // 靠近玩家时追过来
       var dpx = P.pos.x - m.pos.x, dpz = P.pos.z - m.pos.z;
       var dp = Math.hypot(dpx, dpz);
-      if (dp < 9 && dp > 0.85) {
-        m.dx = (dpx / dp) * (m.speed * 1.5);
-        m.dz = (dpz / dp) * (m.speed * 1.5);
-      }
       // 贴到身上就撞一下（带前摇：先抬手 0.12s，到点才出手，出手前玩家躲开就打空）
       m.atkWind = Math.max(0, (m.atkWind || 0) - dt);
       if (dp < 1.25 && Math.abs(P.pos.y - m.pos.y) < 1.7) {
@@ -3204,9 +3250,15 @@
       // 起跳翻越时水平加个助推，不然滞空时间不够挪过 1 格宽的台阶
       var mul = m.boostT > 0 ? 2.2 : 1;
       var bx = m.pos.x, bz = m.pos.z;
-      var tx = m.pos.x + m.dx * mul * dt, tz = m.pos.z + m.dz * mul * dt;
-      if (!boxCollides(tx, m.pos.y, m.pos.z, m.half, m.h)) m.pos.x = tx;
-      if (!boxCollides(m.pos.x, m.pos.y, tz, m.half, m.h)) m.pos.z = tz;
+      // 击退速度（dx/dz）可能很大（最多 1.4×20 = 28 格/秒）：把位移拆成 ≤0.25 格的小步，
+      // 否则一帧 0.4 格直接「穿」过 0.5 格宽的障碍碰撞盒被判定可通行；撞墙就归零速度并结束击退窗口
+      var 位移x = m.dx * mul * dt, 位移z = m.dz * mul * dt;
+      var 步数 = Math.max(1, Math.ceil(Math.hypot(位移x, 位移z) / 0.25));
+      for (var 步 = 0; 步 < 步数; 步++) {
+        var 步x = 位移x / 步数, 步z = 位移z / 步数;
+        if (步x && !boxCollides(m.pos.x + 步x, m.pos.y, m.pos.z, m.half, m.h)) m.pos.x += 步x; else if (步x) m.dx = 0;
+        if (步z && !boxCollides(m.pos.x, m.pos.y, m.pos.z + 步z, m.half, m.h)) m.pos.z += 步z; else if (步z) m.dz = 0;
+      }
       var moved = Math.hypot(m.pos.x - bx, m.pos.z - bz);
       if (m.boostT > 0) m.boostT = Math.max(0, m.boostT - dt);
 
@@ -3292,12 +3344,22 @@
     for (var i = 0; i < mobs.length; i++) {
       var m = mobs[i];
       var dx = m.pos.x - origin.x;
-      var dy = (m.pos.y + 0.4) - origin.y;
       var dz = m.pos.z - origin.z;
-      var d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      var d = Math.sqrt(dx * dx + dz * dz);
       if (d > 4.4) continue;
-      var dot = (dx * dir.x + dy * dir.y + dz * dir.z) / (d || 1);
-      if (dot < 0.66) continue;
+      // 原版用「水平距离 + 眼睛高度区间」判定瞄准，不要求准星刚好压在怪身上：
+      // 怪身体（脚底到头顶 1 范围内）与视线在某个高度交会就算打中
+      var 视线y = origin.y + (dir.y / (Math.hypot(dir.x, dir.z) || 1e-6)) * d;
+      if (视线y < m.pos.y - 0.1 || 视线y > m.pos.y + 1.3) continue;
+      // 目标在身后/侧后方不算：水平夹角容错 = atan(0.9 / d)（与怪体宽相当），
+      // 1 格时约 42°、2 格 24°、4 格 13°，贴脸不会打偏太远就打中，远处要瞄得准
+      // 水平角度判定（和原版近战判定一致：用「点到线段的距离」而不是纯点积）：
+      // 怪的中心在「玩家水平位置 → 视线方向 4.4 格」这条线段 0.9 格内（约怪体宽）就算瞄准它，
+      // 这样贴近时左右容错不变，远处要瞄得准（原 dot≥0.66 在 4 格处只容 0.6 格、贴脸 1 格容 0.7 格）
+      var 投影 = dx * dir.x + dz * dir.z;
+      if (投影 < -0.6) continue;                       // 在正身后不算
+      var 垂距x = dx - dir.x * Math.max(0, 投影), 垂距z = dz - dir.z * Math.max(0, 投影);
+      if (Math.hypot(垂距x, 垂距z) > 0.9) continue;
       if (d < bestD) { bestD = d; best = m; }
     }
     // PVP：联机时其他玩家也是攻击目标，取准星前最近的那个
@@ -3318,23 +3380,112 @@
     return best;
   }
 
+  /* ===================== 8.5 战斗（Java 原版：攻击冷却 / 暴击 / 疾跑击退 / 横扫） =====================
+     数值全部来自 Minecraft Wiki（Java 版）：
+       · 攻击冷却 T = 20 / 攻击速度（刻），p = clamp((t + 0.5) / T, 0, 1)，t 为距上次攻击的刻数
+         （1 秒 = 20 刻）。基础伤害倍率 = 0.2 + 0.8·p²，附魔（锋利）伤害倍率 = p。
+         只有「冷却 ≥ 92%」的挥击才会真正命中出伤/重置冷却；冷却不足时按左键只是空挥（挥臂+音效），
+         不产生伤害、不重置冷却（原版：连击太快的那一刀等于白挥）。
+       · 暴击：下落中（不在地面、不在水里/梯子/骑乘/疾跑/飞行/失明）、冷却完成度 ≥ 84.8% → ×1.5，
+         只乘基础近战伤害（不乘附魔），并冒星状粒子。
+       · 疾跑击退：疾跑时近战且冷却 ≥ 90% → 击退力量 +1（0.4 → 1.4），暴击/横扫与本条互斥，疾跑被取消。
+       · 横扫：剑、冷却 ≥ 90%、不疾跑、在地面、不暴击 → 周围 3 格内其他目标各受 1 点横扫伤害 + 0.4 击退。
+       · 击退（LivingEntity.knockback）：力量 0.4，水平先减半再沿攻击朝向推 power；落地时垂直
+         减半再向上加 power，封顶 0.4 格/刻（8 格/秒）；空中只受水平击退。 */
+  var 冷却上限 = 0.92;     // 攻速限制：挥击最早 0.92 个周期就能再次出刀（原版按住左键可稍快于 T）
+  var atkT = 0;            // 距上次出刀后经过的秒数（攻击冷却计时）
+  var 暴击自豪 = 0, 横扫自豪 = 0;   // 供调试：最近一次命中的类型
+  function 当前攻速() {
+    var d = ITEMS[selectedId()];
+    return (d && d.attackSpeed) || 4;
+  }
+  function 攻击周期() {
+    var T = 20 / 当前攻速() / 20;   // 秒
+    // wiki 表：周期刻数小数部分 >0.5 进位否则舍去（剑 12 刻、镐 16/17 刻、铁斧 22 刻、徒手 5 刻）
+    var ticks = 20 / 当前攻速();
+    ticks = (ticks % 1 > 0.5) ? Math.ceil(ticks) : Math.floor(ticks);
+    return Math.max(0.05, ticks / 20);
+  }
+  // 攻击冷却完成度 p（0~1）：t 取「经过的刻数 + 0.5」，即给半个刻的容忍
+  function 冷却完成度() {
+    var T = 攻击周期();
+    return Math.max(0, Math.min(1, (atkT * 20 + 0.5) / (T * 20)));
+  }
+  // 一次近战攻击的伤害拆成「基础」与「附魔（锋利/强化）」两份：基础吃 0.2+0.8p² 与暴击，附魔只吃 p
+  function 攻击伤害明细(p, 暴击) {
+    var d = ITEMS[selectedId()];
+    var 基础 = (d && d.dmg) || 1;
+    // 起床战争「锋利」强化：每级 +1（wiki 锋利 = 0.5×等级 + 0.5，项目强化按每级 +1 稍强，保留原设定）
+    var 附魔 = (BW.on ? (BW.upg.sharp || 0) : 0);
+    var 倍率 = 0.2 + 0.8 * p * p;
+    var 基础伤 = 基础 * 倍率;
+    if (暴击) 基础伤 *= 1.5;
+    var 附魔伤 = 附魔 * p;
+    return { 基础: 基础伤, 附魔: 附魔伤, 总: 基础伤 + 附魔伤, 倍率: 倍率 };
+  }
+  // 武器基础伤害（不含冷却/暴击）：给 UI / 调试 / 兼容旧 __mc.weaponDamage 用
   function weaponDamage() {
     var d = ITEMS[selectedId()];
-    // 起床战争商店的「锋利」强化：每级 +1 剑伤
     return ((d && d.dmg) || 1) + (BW.on ? (BW.upg.sharp || 0) : 0);
   }
-
+  // 玩家挥击一次：推进冷却；命中判定决定是否重置攻击冷却（原版：挥空/没打中不重置）
+  function 发起攻击() {
+    atkT = 0;
+  }
+  // 判断这一刀能否命中攻击目标（失败=原版近战攻击失败，不重置冷却）
+  function 攻击冷却已好() {
+    return atkT >= 攻击周期() * 冷却上限;
+  }
+  // 原版暴击判定（见文件头注释）：玩家在下落（vy<0）、离地、不在水/梯/乘骑、不疾跑不飞行、冷却≥84.8%
+  function 可暴击(p) {
+    return !dead && !P.onGround && P.vel.y < 0 && !P.fly && !sprinting &&
+           !(P.inWater) && p >= 0.848;
+  }
+  // 对怪物/玩家的原版击退：方向为攻击者朝向（从自己指向目标），power 默认 0.4
+  // 生物被击退时，其水平移动速度被减半后叠加 power×20（1 格/刻 = 20 格/秒）
+  function 击退生物(m, dirx, dirz, power, 抗性) {
+    var kv = 击退向量(power, dirx, dirz, 抗性);
+    if (!kv) return false;
+    // 原版：水平新速度 = 旧/2 − 方向×power×20（方向由攻击者指向被击退者，本函数传入的已是该方向）
+    var 旧x = m.dx || 0, 旧z = m.dz || 0;
+    var nx = 旧x * 0.5 + kv.x * kv.p * 20;
+    var nz = 旧z * 0.5 + kv.z * kv.p * 20;
+    // 站在地上时：垂直减半再向上推 power，封顶 0.4 格/刻（8 格/秒）；空中只受水平击退
+    if (m.onGround) {
+      m.vy = Math.min(8, Math.max(0, m.vy || 0) + kv.p * 20);
+      m.onGround = false;
+    }
+    m.dx = nx; m.dz = nz;
+    m.t = Math.max(m.t || 0, 0.55);   // 被击退后的 0.55 秒内不再自己改方向（原版击退的失控窗口）
+    m.击退中 = 0.25;
+    return true;
+  }
   function attack(silent) {
+    // 只有「冷却 ≥ 92%」的挥击才会真正命中出伤/重置冷却；冷却不足时按左键只是空挥（挥臂 + 音效），
+    // 不产生伤害、不重置冷却——攻击冷却没满的那一刀等于白挥（原版行为）
     var dir = aimDir();
     var best = attackTarget();
     pulseCrosshair();
     swing();
     if (!best) { if (!silent) sfx(220, 0.05, 'sawtooth', 0.05); return; }
-    attackCd = 0.3;   // 按下那一下和按住连击共用同一个节奏，不会一帧打两下
+    if (!攻击冷却已好()) { if (!silent) sfx(180, 0.05, 'square', 0.04); return; }
+    var p = 冷却完成度();
+    var 暴击 = 可暴击(p);
+    var 疾跑 = sprinting && p >= 0.9;   // 疾跑击退：冷却完成度 ≥ 90%（<90% 时疾跑不加成也不触发暴击）
+    var dmg = 攻击伤害明细(p, 暴击);
+    var 力量 = 0.4 + (疾跑 ? 1 : 0);
+    atkT = 0;
+    // 疾跑击退后：攻击者立刻停止疾跑，水平速度变为 60%（原版）
+    if (疾跑) {
+      sprinting = false;
+      P.vel.x *= 0.6; P.vel.z *= 0.6;
+      input.run = input.run && false;
+    }
+    暴击自豪 = 暴击 ? 1 : 0;
     if (best.peer) {
       // PVP：伤害交给挨打的那台客户端自己结算（血量和护甲都是各管各的），
       // 中继只负责把这一拳广播给房间里的人。
-      netSend({ t: 'pvp', to: +best.peerId, n: weaponDamage(), dx: dir.x, dz: dir.z });
+      netSend({ t: 'pvp', to: +best.peerId, n: dmg.总, dx: dir.x, dz: dir.z, kb: 力量 });
       best.peer.hurt = 0.28;
       spawnParticles(best.peer.pos.x, best.peer.pos.y + 1.0, best.peer.pos.z, '#ff6b6b', 8);
       sfx(150, 0.09, 'square', 0.12);
@@ -3342,24 +3493,35 @@
       return;
     }
     if (best.remote) {
-      // 客机：伤害结算交给房主，本地只放特效
+      // 客机：伤害结算交给房主，本地只放特效；把伤害/击退/类型一起发给房主
       best.hurt = 0.28;
       best.vy = 5.2;
       spawnParticles(best.pos.x, best.pos.y + 0.45, best.pos.z, '#9ee87a', 8);
       sfx(150, 0.09, 'square', 0.12);
       vibrate(25);
-      netSend({ t: 'hit', m: best.nid });
+      netSend({ t: 'hit', m: best.nid, n: dmg.总, dx: dir.x, dz: dir.z, kb: 力量, c: 暴击 ? 1 : 0 });
       return;
     }
-    best.hp -= weaponDamage();
+    // 受击后伤害免疫（原版 0.5 秒）：怪物 0.5 秒内受的伤害 ≤ 上次则这一刀失败、不出伤害与击退
+    var 怪物无敌 = (best.hurtT || 0) > 0;
+    if (怪物无敌 && dmg.总 <= (best.lastHurt || 0)) {
+      sfx(150, 0.05, 'square', 0.05);
+      return;
+    }
+    var 实伤 = 怪物无敌 ? dmg.总 - (best.lastHurt || 0) : dmg.总;
+    best.lastHurt = Math.max(怪物无敌 ? (best.lastHurt || 0) : 0, dmg.总);
+    best.hurtT = 0.5;
+    best.hp -= Math.max(0, 实伤);
     best.hurt = 0.28;
-    best.vy = 5.2;
-    best.dx = dir.x * 6;
-    best.dz = dir.z * 6;
-    best.t = 0.6;
+    击退生物(best, dir.x, dir.z, 力量, 0);
+    if (暴击) { 暴击星粒(best.pos.x, best.pos.y + 0.8, best.pos.z); sfx(260, 0.08, 'triangle', 0.12); }
     spawnParticles(best.pos.x, best.pos.y + 0.45, best.pos.z, '#9ee87a', 8);
     sfx(150, 0.09, 'square', 0.12);
     vibrate(25);
+    // 横扫：剑、冷却≥90%、不疾跑、不暴击、在地面、这一刀命中 → 周围 3 格内其它目标
+    if (!疾跑 && !暴击 && !sprinting && P.onGround && p >= 0.9 && 是剑(selectedId())) {
+      横扫目标(best, dir);
+    }
     if (best.hp <= 0) {
       spawnParticles(best.pos.x, best.pos.y + 0.4, best.pos.z,
         (MOB_TYPES[best.kind] && MOB_TYPES[best.kind].part) || '#76cf4f', 16);
@@ -3374,7 +3536,64 @@
       sfx(90, 0.16, 'sawtooth', 0.1);
     }
   }
+  function 是剑(id) {
+    var d = ITEMS[id];
+    return !!(d && d.kind === 'weapon' && d.icon && d.icon.indexOf('sword_') === 0);
+  }
+  function 暴击星粒(x, y, z) {
+    // 星状粒子：用十字/星形的金色粒子（原版暴击是星形颗粒）
+    spawnParticles(x, y, z, '#ffe066', 10);
+  }
+  // 横扫攻击：以被命中的实体为中心，水平各扩 1 格、垂直上下扩 0.25 格、距玩家 3 格内的其它生物
+  // 各受 1 点伤害 + 0.4 击退（不受疾跑/附魔影响）
+  function 横扫目标(已中, dir) {
+    横扫自豪 = 1;
+    var cs = 已中.pos;
+    var 命中 = 0;
+    for (var i = mobs.length - 1; i >= 0; i--) {
+      var m = mobs[i];
+      if (m === 已中) continue;
+      var dx = m.pos.x - cs.x, dz = m.pos.z - cs.z;
+      if (Math.abs(dx) > 1.0 + (m.half || 0.4) || Math.abs(dz) > 1.0 + (m.half || 0.4)) continue;
+      if (Math.abs(m.pos.y - cs.y) > 0.25 + 1.0) continue;
+      if (Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z) > 3.2) continue;
+      if ((m.hurtT || 0) > 0 && 1 <= (m.lastHurt || 0)) continue;   // 同样吃 0.5 秒免疫
+      m.hp -= 1;
+      m.hurt = 0.28; m.lastHurt = Math.max(m.lastHurt || 0, 1); m.hurtT = 0.5;
+      var 横扫向 = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z) > 0.01
+        ? { x: (m.pos.x - P.pos.x), z: (m.pos.z - P.pos.z) } : { x: dir.x, z: dir.z };
+      击退生物(m, 横扫向.x, 横扫向.z, 0.4, 0);
+      spawnParticles(m.pos.x, m.pos.y + 0.45, m.pos.z, '#d9f2ff', 4);
+      命中++;
+      if (m.hp <= 0) {
+        spawnParticles(m.pos.x, m.pos.y + 0.4, m.pos.z,
+          (MOB_TYPES[m.kind] && MOB_TYPES[m.kind].part) || '#76cf4f', 12);
+        addItem(m.drop || 20, 1);
+        killCount++; renderHotbar();
+        scene.remove(m.obj); mobs.splice(i, 1);
+      }
+    }
+    // 横扫剑气粒子（原版 sweeping edge 白蓝弧线）
+    for (var k = 0; k < 6; k++) {
+      var a = Math.atan2(dir.x, dir.z) + (k - 2.5) * 0.35;
+      spawnParticles(cs.x + Math.sin(a) * 1.3, cs.y + 0.9, cs.z + Math.cos(a) * 1.3, '#cfe8ff', 1);
+    }
+    sfx(200, 0.1, 'triangle', 0.1);
+    return 命中;
+  }
 
+  var atkBarBox = document.getElementById('atkbar'), atkBar = document.querySelector('#atkbar i');
+  function 更新攻击指示条() {
+    if (!atkBarBox) return;
+    var 可显 = input.started && !dead && !睡觉动画 && !document.hidden;
+    if (!可显) { atkBarBox.style.opacity = 0; return; }
+    var p = 冷却完成度();
+    var 满 = p >= 0.999;
+    // 和挖掘/进食条错开：挖掘或进食时让出准星下方
+    atkBarBox.style.opacity = (mineTimer > 0 || (typeof eatT !== 'undefined' && eatT > 0)) ? 0 : 0.9;
+    atkBar.style.width = (p * 100).toFixed(1) + '%';
+    atkBarBox.classList.toggle('ready', 满);
+  }
   var crossEl = document.getElementById('crosshair');
   function pulseCrosshair() {
     crossEl.style.transform = 'scale(1.45)';
@@ -3519,6 +3738,8 @@
   var MAX_HP = 20, MAX_FOOD = 20;
   var hp = MAX_HP, food = MAX_FOOD, saturation = MAX_FOOD;
   var hurtTimer = 0, regenTimer = 0, starveTimer = 0, foodTimer = 0, sprintFoodTimer = 0;
+  var lastHurt = 0;          // 上次受伤的原始伤害（受击后伤害免疫「差值」机制用）
+  var 重生保护中 = false;    // respawn() 设的 1.2s 重生保护：整段无视伤害（旧行为）
   var dead = false;
   var bedSpawn = null;   // 睡觉设下的重生点 {x,y,z}，拆床后失效
   // MC 原版回血：饥饿 ≥ 18 才回。饱食度满(20)且有饱和度 → 0.5 秒/点、每点扣 6 饱和度（快速回血）；
@@ -3609,14 +3830,40 @@
     }
     return p;
   }
-  function 护甲减伤() {
-    // MC 简化版：每点护甲 4%，上限 80%；钻石护甲额外韧性按件数减免
-    var tough = 0;
+  // 护甲韧性：只有钻石甲有，每件 +2（整套 +8）；其它材质 0
+  function armorToughness() {
+    var t = 0;
     for (var k in armor) {
       var d = ITEMS[armor[k]];
-      if (d && d.icon && d.icon.indexOf('diamond') > 0) tough++;
+      if (d && d.kind === 'armor' && d.icon && d.icon.indexOf('diamond') > 0) t += 2;
     }
-    return Math.min(0.8, armorPoints() * 0.04 + tough * 0.02 + (BW.on ? (BW.upg.prot || 0) * 0.06 : 0));
+    return t;
+  }
+  // Java 1.9+ 原版护甲减伤公式（wiki「盔甲机制」）：
+  //   D = d × (1 − min(20, max(v / 5, v − d / (2 + t / 4))) / 25)
+  // 其中 v = 防御点数、t = 韧性、d = 原始伤害；即实际伤害 = d − d×点数/25。
+  // 逐点看：低伤害时 1 点护甲减 4%，高伤害时按韧性打折，最少每点 0.8%、总共最多 80%。
+  // 返回的是「减少的比例」（= 1 − 实际/原始），给 UI 和护甲耐久提示用。
+  function 护甲减伤(原始伤害) {
+    var v = armorPoints();
+    if (v <= 0) return 0;
+    var d = (typeof 原始伤害 === 'number' && 原始伤害 > 0) ? 原始伤害 : 1e9;
+    var t = armorToughness();
+    var 有效 = Math.min(20, Math.max(v / 5, v - d / (2 + t / 4)));
+    var red = 有效 / 25;
+    // 起床战争「保护」强化：每级在护甲之后再减 6%，上限 90%（增益，不叠破坏 80% 上限）
+    if (BW.on && BW.upg && BW.upg.prot) red = 1 - (1 - red) * (1 - Math.min(0.5, BW.upg.prot * 0.06));
+    return Math.max(0, Math.min(0.95, red));
+  }
+  // 实际伤害值：原始伤害经过护甲 + 保护强化后的最终扣血（给 detail / 调试用）
+  function 护甲后伤害(d) {
+    var v = armorPoints();
+    if (v <= 0) { var prot0 = (BW.on && BW.upg && BW.upg.prot) ? Math.min(0.5, BW.upg.prot * 0.06) : 0; return d * (1 - prot0); }
+    var t = armorToughness();
+    var 有效 = Math.min(20, Math.max(v / 5, v - d / (2 + t / 4)));
+    var out = d * (1 - 有效 / 25);
+    if (BW.on && BW.upg && BW.upg.prot) out *= (1 - Math.min(0.5, BW.upg.prot * 0.06));
+    return out;
   }
   function toggleArmor(id) {
     if (id === undefined) id = selectedId();
@@ -3641,41 +3888,84 @@
     renderVitals();
   }
 
-  function damagePlayer(n, kx, kz) {
-    if (dead || n <= 0) return;
-    if (hurtTimer > 0) return;
-    var reduce = 护甲减伤();
-    var 实扣 = n * (1 - reduce);
+  // 原版击退（Java LivingEntity.knockback）：power 为击退力量（受伤路径基础 0.4；
+  // 疾跑击退会再加 1；横扫另算 0.4）。水平速度先减半再沿「攻击者 → 目标」方向推 power 格/刻；
+  // 垂直只在落地时减半再向上加 power，且封顶 0.4 格/刻（8 格/秒）；空中只受水平击退、不受向上抛。
+  // 我们把 1 格/刻当作 20 格/秒 的瞬时速度，换算后：水平新速度 = 旧/2 + 方向 × power × 20。
+  function 击退向量(power, kx, kz, 抗性) {
+    var p = power * (1 - (抗性 || 0));
+    if (p <= 0) return null;
+    var l = Math.hypot(kx, kz);
+    if (!l) return null;
+    return { x: kx / l, z: kz / l, p: p };   // 方向指向被击退的一方（攻击者 → 目标）
+  }
+  // 对玩家施加原版击退：速度方向 kx,kz 指向「被推走」的方向（攻击者 → 目标）
+  function 玩家击退(kx, kz, power, 抗性) {
+    var kv = 击退向量(power, kx, kz, 抗性);
+    if (!kv) return;
+    // 水平：旧速度先减半，再沿方向推 p×20
+    P.vel.x = P.vel.x * 0.5 + kv.x * kv.p * 20;
+    P.vel.z = P.vel.z * 0.5 + kv.z * kv.p * 20;
+    击退窗口 = 0.18;
+    // 垂直：只有站在地上才向上抛（落地减半再 +power，封顶 0.4 格/刻 = 8 格/秒）
+    if (P.onGround) {
+      P.vel.y = Math.min(8, Math.max(0, P.vel.y * 0.5) + kv.p * 20);
+      P.onGround = false;
+    }
+  }
+  function damagePlayer(n, kx, kz, 另) {
+    if (dead || !(n > 0)) return;
+    // 重生保护：整段无视（和以前 hurtTimer=1.2 的行为一致）
+    if (重生保护中 && hurtTimer > 0) return;
+    // 原版「受击后伤害免疫」(Wiki 伤害页)：0.5 秒（10 刻）内再次受伤，只结算
+    // 比上次伤害高的那部分差值；差值 ≤0 就完全忽略（也不产生击退、不重置计时）。
+    // 重生保护(hurtTimer=1.2)沿用旧行为：整段无敌。
+    if (hurtTimer > 0) {
+      if (重生保护中) return;
+      var 这次 = n;
+      var 上次 = lastHurt;
+      if (这次 <= 上次) return;          // 比上次不更高：忽略
+      n = 这次 - 上次;                    // 只扣差值
+      lastHurt = 这次;
+      hurtTimer = 0.5;                    // 差值 >0：无敌时间重置为 10 刻
+    } else {
+      lastHurt = n;
+      hurtTimer = 0.5;
+      重生保护中 = false;
+    }
+    // 护甲/保护强化减伤：原版公式（见 护甲后伤害），按原始伤害 n 算比例
+    var 原始 = n;
+    var 实扣 = 护甲后伤害(原始);
     hp = Math.max(0, hp - 实扣);
-    // 护甲实打实磨损：这次伤害按各部位护甲点数分摊到耐久上，耗尽自动卸下
+    // 护甲实打实磨损：每 4 点原始伤害每个部位掉 1 点耐久（向下取整但不低于 1），
+    // 不做平均分摊——和原版 Java 一致（旧版按点数分摊是简化）。
     var pts = armorPoints();
     if (pts > 0) {
       var 坏了 = false;
+      var 每件损 = Math.max(1, Math.floor(原始 / 4));
       for (var ak in armor) {
         var ad = ITEMS[armor[ak]];
         if (!ad || ad.kind !== 'armor') continue;
-        armorDur[ak] -= n * ((ad.points || 0) / pts);
+        armorDur[ak] -= 每件损;
         if (armorDur[ak] <= 0) {
           addItem(armor[ak], 1);
           showTip(itemName(armor[ak]) + '耐久耗尽，已卸下');
           armor[ak] = 0; armorDur[ak] = 0; 坏了 = true;
         }
       }
-      if (reduce > 0) showTip('护甲抵挡 ' + (Math.round((n - 实扣) * 10) / 10) + ' 点伤害');
-      if (坏了 || reduce > 0) renderArmorRow();
+      if (原始 > 实扣) showTip('护甲抵挡 ' + (Math.round((原始 - 实扣) * 10) / 10) + ' 点伤害');
+      if (坏了) renderArmorRow();
+      else if (原始 > 实扣) renderArmorRow();
     }
-    hurtTimer = 0.5;
     // 扣血会打断「吃饱回血」的计时，原版被打断一次就要重新数 4 秒
     regenTimer = 0;
     flashDamage(false);
     sfx(150, 0.13, 'square', 0.14);
     vibrate(50);
+    // 击退：标准受伤路径击退力量 0.4（与原版一致）。
     if (kx !== undefined) {
-      var l = Math.hypot(kx, kz) || 1;
-      P.vel.x += (kx / l) * 7;
-      P.vel.z += (kz / l) * 7;
-      P.vel.y = Math.max(P.vel.y, 4.5);
-      P.onGround = false;
+      var 力量 = (另 && 另.力量 !== undefined) ? 另.力量 : 0.4;
+      玩家击退(kx, kz, 力量, (另 && 另.抗性) || 0);
     }
     renderVitals();
     if (hp <= 0) die();
@@ -3722,7 +4012,7 @@
     if (!BW.on || BW.eliminated || BW.over) return;
     dead = false;
     hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
-    hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0;
+    hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0; lastHurt = 0; 重生保护中 = false;
     P.fly = false;
     var sp = BW.spawn[BW.team];
     P.pos.set(sp[0], sp[1], sp[2]); P.vel.set(0, 0, 0);
@@ -3751,7 +4041,7 @@
   function respawn() {
     dead = false;
     hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
-    hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0;
+    hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0; lastHurt = 0; 重生保护中 = false;
     P.fly = false;
     var rx = 8.5, rz = 8.5;
     if (bedSpawn && typeof bedSpawn.x === 'number' && typeof bedSpawn.z === 'number') {
@@ -3770,6 +4060,7 @@
     for (var i = 0; i < 40; i++) streamChunks(P.pos.x, P.pos.z);
     dropPlayerToGround();
     hurtTimer = 1.2;   // 重生保护，避免落地立刻掉血
+    重生保护中 = true; lastHurt = 0;
     renderVitals();
     showTip(bedSpawn ? '已在床边重生' : '已重生，回出生点了');
   }
@@ -3788,6 +4079,7 @@
   function updateVitals(dt) {
     if (dead) return;
     if (hurtTimer > 0) hurtTimer -= dt;
+    if (hurtTimer <= 0) { lastHurt = 0; 重生保护中 = false; }
 
     // 疾跑消耗饥饿
     if (sprinting && Math.hypot(P.vel.x, P.vel.z) > 1.2) {
@@ -3952,9 +4244,15 @@
       wantZ = (fz * mz + rz * mx) * speed;
     }
 
-    var k = Math.min(1, dt * (P.fly ? 12 : 18));
-    P.vel.x += (wantX - P.vel.x) * k;
-    P.vel.z += (wantZ - P.vel.z) * k;
+    // 击退后的一小段时间（原版 knockback 的失控窗口）：玩家输入不再把速度往回拉，
+    // 只能等空气阻力慢慢衰减；否则击退被输入帧一拉就没了。
+    if (击退窗口 > 0) {
+      击退窗口 = Math.max(0, 击退窗口 - dt);
+    } else {
+      var k = Math.min(1, dt * (P.fly ? 12 : 18));
+      P.vel.x += (wantX - P.vel.x) * k;
+      P.vel.z += (wantZ - P.vel.z) * k;
+    }
 
     if (P.fly) {
       P.vel.y += (wantY - P.vel.y) * k;
@@ -4132,6 +4430,7 @@
 
   var hotnameTimer = 0;
   function selectHotbar(i) {
+    if (i !== hotbarIndex) atkT = 0;   // 原版：切换主手物品会重置攻击冷却（切刀后第一刀不是满伤害）
     hotbarIndex = i;
     saveDirty = true;
     renderHotbar();
@@ -5042,6 +5341,8 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    // 聊天框输入中：Esc 只关聊天框（聊天框自己会处理，这里兜底防止连带关面板）
+    if (聊天输入中()) { if (e.target !== chatInput) 关闭聊天框(); return; }
     // 起床战争商店开着时，Esc 先关商店（别连带把背包/菜单一起处理）
     var bws = document.getElementById('bwShop');
     if (bws && !bws.classList.contains('hide')) { bwCloseShop(); return; }
@@ -5469,6 +5770,12 @@
   var chatBox = document.getElementById('chatBox');
   var chatInput = document.getElementById('chatInput');
   var chatLogEl = document.getElementById('chatLog');
+  // 聊天框有两层状态：
+  //   .on      —— 最近有聊天记录，聊天框保持可见（像原版那样浮在屏幕下方）
+  //   .chatOn  —— 玩家正在输入（T 打开 / 按按钮打开），此时屏蔽 WASD 等按键并把鼠标还给玩家
+  function 聊天输入中() {
+    return !!(chatBox && chatBox.classList.contains('chatOn'));
+  }
   function addChatLog(who, text) {
     if (!chatLogEl) return;
     var d = document.createElement('div');
@@ -5480,6 +5787,44 @@
     while (chatLogEl.children.length > 30) chatLogEl.removeChild(chatLogEl.firstChild);
     chatLogEl.scrollTop = chatLogEl.scrollHeight;
     if (chatBox && !chatBox.classList.contains('on')) chatBox.classList.add('on');
+  }
+  function 打开聊天框() {
+    if (!chatBox) return;
+    // 其他界面还开着（背包/商店/菜单）就不抢焦点：先关掉它们，免得输入框藏在面板后面
+    // 起床战争商店是独立开关（关闭面板() 不管它）
+    var bws0 = document.getElementById('bwShop');
+    if (bws0 && !bws0.classList.contains('hide') && typeof bwCloseShop === 'function') bwCloseShop();
+    var ids = ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'];
+    var 面板开着 = false;
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && !el.classList.contains('hide')) { 面板开着 = true; break; }
+    }
+    if (面板开着) 关闭面板();
+    chatBox.classList.add('on');
+    chatBox.classList.add('chatOn');
+    // 浏览器：默认输入法是游戏按键，先给输入框切到英数，免得中文输入法把 T/WASD 吃了
+    if (chatInput) {
+      chatInput.setAttribute('inputmode', 'text');
+      chatInput.focus();
+    }
+    // 指针锁定会把光标藏起来，点不到输入框：先解锁（和打开背包一致，走静默解锁）
+    释放鼠标锁定();
+    因面板解锁 = true;
+    if (chatLogEl) chatLogEl.scrollTop = chatLogEl.scrollHeight;
+  }
+  function 关闭聊天框() {
+    if (!chatBox) return;
+    chatBox.classList.remove('chatOn');
+    chatBox.classList.remove('on');   // 关聊天 = 隐藏聊天面板（原版按 Enter/Esc 关闭后输入框消失）
+    if (chatInput && document.activeElement === chatInput) chatInput.blur();
+    // 关掉输入后，如果还残留着pointer lock 由玩家自己点画面恢复（和背包关闭一致）
+    重置视角提示();
+  }
+  function 切换聊天框() {
+    if (!chatBox) return;
+    if (聊天输入中()) 关闭聊天框();
+    else 打开聊天框();
   }
   function sendChat() {
     if (!chatInput) return;
@@ -5493,15 +5838,22 @@
   document.getElementById('btnChat').addEventListener('click', function (e) {
     e.stopPropagation();
     if (!chatBox) return;
-    var on = chatBox.classList.toggle('on');
-    if (on && chatInput) chatInput.focus();
+    if (聊天输入中()) 关闭聊天框();
+    else 打开聊天框();
   });
   document.getElementById('chatSend').addEventListener('click', sendChat);
   document.getElementById('chatClose').addEventListener('click', function () {
-    if (chatBox) chatBox.classList.remove('on');
+    if (chatBox) { chatBox.classList.remove('on'); chatBox.classList.remove('chatOn'); }
   });
   if (chatInput) chatInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); sendChat(); }
+    // 原版：输入框里 Enter 发送并关闭聊天，Esc 关闭聊天；T 关闭
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') { e.preventDefault(); sendChat(); 关闭聊天框(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); 关闭聊天框(); return; }
+  });
+  if (chatInput) chatInput.addEventListener('keyup', function (e) {
+    // 输入框里按 Enter 后输入框立刻 blur，防止浏览器再补发一次 keydown
+    if (e.key === 'Enter' && !聊天输入中()) e.preventDefault();
   });
 
   /* ===================== 13. 存档 ===================== */
@@ -6802,11 +7154,29 @@
         if (!NET.host) break;
         var mm = NET.mobNet.get(m.m) || null;
         if (!mm) for (var i = 0; i < mobs.length; i++) if (mobs[i].nid === m.m) { mm = mobs[i]; break; }
-        if (mm) { mm.hp--; mm.hurt = 0.28; mm.vy = 5.2; if (mm.hp <= 0) { scene.remove(mm.obj); var ix = mobs.indexOf(mm); if (ix >= 0) mobs.splice(ix, 1); } }
+        if (mm) {
+          // 原版「受击后伤害免疫」+ 击退：客机那边已按冷却算出伤害/暴击/击退力量，房主这边照原版规则结算
+          var hn = m.n || 1;
+          var 无敌中 = (mm.hurtT || 0) > 0;
+          if (无敌中) {
+            if (hn <= (mm.lastHurt || 0)) break;   // 不更高：忽略，不击退不扣血
+            hn -= mm.lastHurt;                     // 只扣差值
+            mm.lastHurt = m.n || 1;
+          } else {
+            mm.lastHurt = hn;
+          }
+          mm.hurtT = 0.5;
+          mm.hp -= hn;
+          mm.hurt = 0.28;
+          // 原版：伤害被无敌完全挡掉的那一刀不产生击退；差值刀正常击退
+          var hkb = m.kb || 0.4;
+          if (hkb > 0) 击退生物(mm, m.dx || 0, m.dz || 0, hkb, 0);
+          if (mm.hp <= 0) { scene.remove(mm.obj); var ix = mobs.indexOf(mm); if (ix >= 0) mobs.splice(ix, 1); }
+        }
         break;
       case 'hurt':
         if (m.to === NET.myId) {
-          damagePlayer(m.n || 2, m.dx, m.dz);
+          damagePlayer(m.n || 2, m.dx, m.dz, { 力量: m.kb });
           flashDamage(false);
         }
         break;
@@ -6814,7 +7184,8 @@
         // 玩家对战：只有挨打的人扣血（护甲/死亡掉落都在他那边的 damagePlayer 里算）
         // 中继转发时 id 可能从数字变成字符串，统一转成数字比
         if (Number(m.to) === NET.myId) {
-          damagePlayer(m.n || 1, m.dx, m.dz);
+          damagePlayer(m.n || 1, m.dx, m.dz, { 力量: m.kb });
+          flashDamage(false);
           break;
         }
         // 旁观看别人挨打：闪一下 + 喷血粒，和打怪的反馈一致
@@ -7192,6 +7563,8 @@
 
     clouds.position.x = -((performance.now() * 0.0006) % 200);
 
+    if (input.started && !dead && atkT < 攻击周期()) atkT = Math.min(10, atkT + dt);   // 攻击冷却计时（和挖方块互不影响）
+    更新攻击指示条();
     // 手臂动画
     if (swingT > 0) swingT = Math.max(0, swingT - dt * 4.2);
     var sw = Math.sin(swingT * Math.PI);
@@ -7360,12 +7733,33 @@
     collides: function (x, y, z) { return boxCollides(x, y, z, HALF, PHEIGHT); },
     itemName: function (id) { return itemName(id); },
     selectSlot: function (i) { selectHotbar(i); },
+    // 只看数值（不切手持）：某物品满冷却的伤害/周期
+    itemStats: function (id) {
+      var d = ITEMS[id]; if (!d) return null;
+      var sp = d.attackSpeed || 4;
+      var tk = 20 / sp; tk = (tk % 1 > 0.5) ? Math.ceil(tk) : Math.floor(tk);
+      return { name: d.name, dmg: d.dmg || 1, speed: sp, ticks: tk };
+    },
+    inv: function () { return inv.slice(0, HOTBAR_SIZE).map(function (s) { return s ? [s.id, s.n] : null; }); },
+    selName: function () { var d = ITEMS[selectedId()]; return d ? d.name : '空手'; },
     icon: function (id) { return iconURL(id); },
     hp: function () { return hp; },
     select: function (id) {
       // 走和玩家点击热键栏完全一样的路径：这样手持名称提示（hotname）、
       // 切格冷却、抬手动作都会一起更新，调试时看到的才是真实交互结果。
-      for (var i = 0; i < HOTBAR_SIZE; i++) if (inv[i] && inv[i].id === id) { selectHotbar(i); return true; }
+      // 快捷栏里还没有这件物品时先补一个到空格子（自动化脚本会先 give 再 select）
+      var i;
+      // 先找快捷栏 9 格；找不到再翻整个背包（自动化脚本给的物品可能被挤到背包里）
+      for (i = 0; i < HOTBAR_SIZE; i++) if (inv[i] && inv[i].id === id) { selectHotbar(i); return true; }
+      for (i = HOTBAR_SIZE; i < INV_SIZE; i++) {
+        if (inv[i] && inv[i].id === id) {
+          // 和快捷栏空位交换（和玩家背包里拖到快捷栏一样）
+          for (var j = 0; j < HOTBAR_SIZE; j++) if (!inv[j]) { inv[j] = inv[i]; inv[i] = null; selectHotbar(j); return true; }
+          inv[i] = inv[hotbarIndex]; inv[hotbarIndex] = { id: id, n: 1 }; selectHotbar(hotbarIndex); return true;
+        }
+      }
+      if (!ITEMS[id] && !BLOCKS[id]) return false;
+      for (i = 0; i < HOTBAR_SIZE; i++) if (!inv[i]) { inv[i] = { id: id, n: 1 }; selectHotbar(i); renderHotbar(); return true; }
       return false;
     },
     // 调试用：床模型的顶点规格。原版床是平的两格，床脚和床头都应是 maxY≈0.3
@@ -7536,6 +7930,34 @@
       mobs.push(m);
       return mobs.length - 1;
     },
+    // 调试/自动化：某只怪的详细状态（血量/无敌/击退速度），测试战斗数值用
+    mobInfo: function (i) {
+      var m = mobs[i]; if (!m) return null;
+      return { x: m.pos.x, y: m.pos.y, z: m.pos.z, hp: m.hp, kind: m.kind, hurtT: m.hurtT || 0, lastHurt: m.lastHurt || 0,
+        dx: m.dx || 0, dz: m.dz || 0, vy: m.vy || 0, onGround: !!m.onGround, kbT: m.击退中 || 0 };
+    },
+    // 调试/自动化：让玩家看向某个点（等同 aimAt 但不要求能打到方块）
+    lookAt: function (x, y, z) {
+      // 与 aimAt 一样先把相机同步到眼睛：否则调试传送后相机仍在旧位置，第一人称瞄准判定会偏
+      if (!thirdPerson) camera.position.set(P.pos.x, P.pos.y + EYE, P.pos.z);
+      var dx = x - P.pos.x, dy = y - (P.pos.y + EYE), dz = z - P.pos.z;
+      P.yaw = Math.atan2(-dx, -dz);
+      P.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      clampPitch();
+      return { yaw: P.yaw, pitch: P.pitch, dir: aimDir() };
+    },
+    // 调试/自动化：取一个僵尸并挪到玩家正前方 dx 格处（同 y）
+    putMob: function (i, x, y, z) {
+      var m = mobs[i]; if (!m) return null;
+      m.pos.set(x, y, z); m.obj.position.set(x, y, z); m.dx = 0; m.dz = 0; m.vy = 0;
+      m.t = 1e9; m.hurtT = 0; m.lastHurt = 0; m.击退中 = 0;
+      return window.__mc.mobInfo(i);
+    },
+    // 调试/自动化：直接设置怪物血量/免疫状态（重置用）
+    mobReset: function (i, hpVal) {
+      var m = mobs[i]; if (!m) return null;
+      m.hp = hpVal === undefined ? 20 : hpVal; m.hurtT = 0; m.lastHurt = 0; return m.hp;
+    },
     // 看某只怪当前的一帧动作状态（走路/受击/前摇），并按要求推进动画
     mobAnim: function (i, dt, mv, hurt) {
       var m = mobs[i];
@@ -7561,7 +7983,7 @@
       return true;
     },
     hurt: function (n) { damagePlayer(n === undefined ? 2 : n); },
-    setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; regenTimer = 0; renderVitals(); },
+    setHp: function (v) { hp = Math.max(1, Math.min(MAX_HP, v)); hurtTimer = 0; lastHurt = 0; 重生保护中 = false; regenTimer = 0; renderVitals(); },
     setFood: function (v) { food = Math.max(0, Math.min(MAX_FOOD, v)); saturation = Math.min(saturation, food); renderVitals(); },
     setSat: function (v) { saturation = Math.max(0, Math.min(MAX_FOOD, v)); renderVitals(); },
     netLoading: function (on) {
@@ -7705,15 +8127,39 @@
       if (v !== undefined) setViewMode(v);
       return viewMode;
     },
-    armor: function () {
+    armor: function (dmg) {
       return { head: armor.head, chest: armor.chest, legs: armor.legs, feet: armor.feet,
-        points: armorPoints(), reduce: 护甲减伤(),
+        points: armorPoints(), reduce: 护甲减伤(dmg === undefined ? 1 : dmg), tough: armorToughness(),
         dur: { head: armorDur.head, chest: armorDur.chest, legs: armorDur.legs, feet: armorDur.feet } };
     },
     equip: function (id) { toggleArmor(id); return window.__mc.armor(); },
     setArmorDur: function (k, v) { armorDur[k] = v; return armorDur[k]; },
     weaponDamage: function () { return weaponDamage(); },
-    hurt: function (n) { damagePlayer(n); return { hp: hp, armor: armorPoints() }; },
+    hurt: function (n, kx, kz, kb) { damagePlayer(n, kx, kz, kb !== undefined ? { 力量: kb } : undefined); return { hp: hp, armor: armorPoints(), vel: [P.vel.x, P.vel.y, P.vel.z] }; },
+    // ---- 战斗（原版对齐）调试接口 ----
+    combat: function () {
+      var p = 冷却完成度();
+      return { speed: 当前攻速(), cycle: 攻击周期(), ticks: Math.round(攻击周期() * 20), atkT: atkT, cool: p,
+        ready: 攻击冷却已好(), dmg: 攻击伤害明细(p, 可暴击(p)), canCrit: 可暴击(p), sprint: sprinting,
+        sharp: BW.on ? (BW.upg.sharp || 0) : 0, onGround: P.onGround, vy: P.vel.y };
+    },
+    setAtkT: function (v) { atkT = Math.max(0, v); return atkT; },
+    atk: function (silent) { attack(!!silent); return window.__mc.combat(); },
+    lastHit: function () { return { crit: 暴击自豪, sweep: 横扫自豪 }; },
+    // 每把武器/工具的原版伤害与攻速（用来核对数值表）
+    table: function () {
+      var out = {};
+      for (var k in ITEMS) {
+        var d = ITEMS[k];
+        out[k] = { name: d.name, dmg: d.dmg || 1, speed: d.attackSpeed || (d.kind === 'weapon' || d.kind === 'tool' ? undefined : undefined) };
+      }
+      return out;
+    },
+    hurtDetail: function (n, kx, kz, kb) {
+      var before = hp, vel = [P.vel.x, P.vel.y, P.vel.z];
+      damagePlayer(n, kx, kz, kb !== undefined ? { 力量: kb } : undefined);
+      return { hp0: before, hp1: hp, lost: before - hp, vel0: vel, vel1: [P.vel.x, P.vel.y, P.vel.z], hurtTimer: hurtTimer, lastHurt: lastHurt };
+    },
     aimOrigin: function () {
       var o = aimOrigin();
       return [o.x, o.y, o.z];
