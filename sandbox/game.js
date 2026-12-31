@@ -665,6 +665,38 @@
     c.data[i] = id;
   }
 
+  // 小水塘：只在「完全平坦的平地」上偶发挖一个 5×5（中心 3×3 再深一格）的小池子。
+  // 之前按海平面 h<SEA 给所有洼地灌水，地形里这种洼地占三成面积 → 陆地被淹成一片湖（2026-12-31 被用户吐槽）。
+  // 现在水只是零星的景观 + 水源，不会改地形轮廓；池子整块在平地内部、四周和底下都是实心，不会外漏。
+  function genPond(c) {
+    var seed = (Math.imul(c.cx, 83492791) ^ Math.imul(c.cz, 29347731) ^ WORLD.seed) >>> 0;
+    function rand() { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; }
+    for (var tryN = 0; tryN < 3; tryN++) {           // 每区块试 3 个点，碰运气找浅盆
+      var lx = 5 + Math.floor(rand() * (CH - 10)), lz = 5 + Math.floor(rand() * (CH - 10));
+      if (rand() > 0.45) continue;
+      var wx = c.cx * CH + lx, wz = c.cz * CH + lz;
+      var h0 = surfaceH(wx, wz);
+      if (h0 <= 6 || h0 >= WH - 4) continue;
+      // 浅盆条件：内圈 5×5 不高于水面、外圈 7×7 不低于水面（这样水灌进来不会漏出去）
+      var ok = true;
+      for (var dx = -3; dx <= 3 && ok; dx++) for (var dz = -3; dz <= 3; dz++) {
+        var sy = surfaceH(wx + dx, wz + dz);
+        if (Math.max(Math.abs(dx), Math.abs(dz)) <= 2) { if (sy > h0) { ok = false; break; } }
+        else if (sy < h0) { ok = false; break; }
+      }
+      if (!ok) continue;
+      // 注水：一列一列从它的地表往上灌到水面 h0（表层那块也换成水）
+      for (var dx2 = -2; dx2 <= 2; dx2++) for (var dz2 = -2; dz2 <= 2; dz2++) {
+        if (dx2 * dx2 + dz2 * dz2 > 6) continue;       // 5×5 近圆
+        var sy2 = surfaceH(wx + dx2, wz + dz2);
+        var base = (lx + dx2) + (lz + dz2) * CH;
+        for (var y2 = sy2 + 1; y2 <= h0; y2++) c.data[base + y2 * CH * CH] = 86;
+        c.data[base + h0 * CH * CH] = 86;             // 水面那格（原表层块）也变成水
+      }
+      return;
+    }
+  }
+
   function genTrees(c) {
     var seed = (Math.imul(c.cx, 73856093) ^ Math.imul(c.cz, 19349663) ^ WORLD.seed) >>> 0;
     function rand() {
@@ -723,42 +755,17 @@
           }
           c.data[x + z * CH + y * CH * CH] = id;
         }
-        // 低于海平面（h < SEA）的洼地灌水成湖（洞穴只在 h>=9 的列才有，这里不会盖掉洞穴）
-        for (var wy = h + 1; wy <= SEA; wy++) c.data[x + z * CH + wy * CH * CH] = 86;
       }
     }
+    genPond(c);   // 零星小水塘（不再按海平面灌低地——那会把大片陆地淹成湖）
     genTrees(c);
-    // ---- 湖水封边：把「和水水平相邻 / 正下方」的空气格堵成石头 ----
-    // 以前不堵：h<9 的湖岸旁边、h>=9 的列里的洞穴（y 4..h-5）会直接贴着湖水。
-    // 水平时不动看不出问题，可一旦附近有人挖/放方块（setBlock 会唤醒周围流体），
-    // 水就会顺着洞口一路往下灌，整条洞穴被灌满。这里把接触面那一圈先糊成石头。
-    // 相邻 chunk 还没生成时 getBlock 返回 1（当实心），不会误判；等它生成时会自己再扫一遍。
-    for (var fz = 0; fz < CH; fz++) {
-      for (var fx = 0; fx < CH; fx++) {
-        for (var fy = 1; fy <= SEA; fy++) {
-          var fi = fx + fz * CH + fy * CH * CH;
-          if (c.data[fi] !== 0) continue;                  // 只处理空气格
-          var 邻水 = false;
-          for (var d = 0; d < 5 && !邻水; d++) {
-            var ax = fx + (d === 0 ? 1 : d === 1 ? -1 : 0);
-            var az = fz + (d === 2 ? 1 : d === 3 ? -1 : 0);
-            var ay = d === 4 ? fy - 1 : fy;                // d=4：正下方
-            if (ay < 0) continue;
-            var b2 = (ax >= 0 && ax < CH && az >= 0 && az < CH)
-              ? c.data[ax + az * CH + ay * CH * CH]
-              : getBlock(ox + ax, ay, oz + az);
-            if (b2 === 86 || (b2 >= 90 && b2 <= 96)) 邻水 = true;
-          }
-          if (邻水) c.data[fi] = 3;                        // 石头堵住
-        }
-      }
-    }
     // ---- 洞穴最底（y 1..6）的空腔灌岩浆 ----
     // 之前条件写成 h<6 才填，而会挖洞的列 h 都 >=9、y<=h 又全是实心 → 一个岩浆块都没生成过。
-    // 现在直接按「空腔在哪」填（湖边的空腔已被上面糊成石头，不会和湖水贴脸）。
+    // 现在直接按「空腔在哪」填；只在 y<=6 的地下洞底，露天地表看不到。
     for (var lz = 0; lz < CH; lz++) {
       for (var lx = 0; lx < CH; lx++) {
-        for (var ly2 = 1; ly2 <= 6; ly2++) {
+        var 地下限 = Math.min(6, surfaceH(ox + lx, oz + lz) - 5);   // 只在洞穴层（地表下至少 5 格）灌
+        for (var ly2 = 1; ly2 <= 地下限; ly2++) {
           var li2 = lx + lz * CH + ly2 * CH * CH;
           if (c.data[li2] === 0) c.data[li2] = 87;
         }
