@@ -2791,117 +2791,35 @@
     creeper:  { color: 0x5da832, sx: 0.76, sy: 0.96, sz: 0.76, by: 0.48, ey: 0.64, my: 0.36, ez: 0.39, hp: 20, half: 0.40, h: 1.0,  dmg: 4, speed: 1.4,  drop: 24, part: '#7fd94f', tex: 'creeper' }
   };
 
-  /* ---- 怪物贴图：按 MC 原版 64×64 皮肤的「正面/侧面/背面/顶面」思路画，而不是一张图糊满 -
-     之前的问题：整张贴图六面铺满，眼睛嘴在顶面/后脑/腿上全出现，看起来满身都是脸还发黑。
-     现在每个模型部件按「贴图那张脸的朝向」独立建几何，UV 只取对应区域：
-       - 头：正面才有五官（眼睛/嘴/苦力怕脸），侧面/后脑/头顶是纯皮肤。
-       - 躯干：衬衫/肋骨/身体纹理，不画脸。
-       - 四肢：纯皮肤/裤子，不画脸。
-     所有贴图用 canvas 原色 + MeshBasicMaterial（不走 Lambert，避免背光面发黑成剪影），
-     亮度对齐方块图集（见 mobTexCanvas 的 boost）。 ---- */
+  /* ---- 怪物贴图：直接用 Minecraft Java 版原版实体贴图（见 mob-tex.js 的 MOB_TEX_B64），
+     按原版「Box UV」展开规则贴到盒子上（上排顶/底面，下排右/正/左/背四个侧面）。
+     之前是自己拿纯色块 + 手绘五官画了个「假脸」，一眼假；现在每块部件都取原版皮肤上对应那一块：
+     头正面就是原版的脸（苦力怕招牌脸、僵尸黑眼窝…），身体和四肢也是原版纹理。 ---- */
   var mobTexCache = {};
-  // 画一张 64×64 像素图（每格 1px），返回 canvas；scale 用于提亮颜色（sRGB 输出下 Basic 贴图会偏暗）
-  function mobTexCanvas(draw) {
-    var cv = document.createElement('canvas');
-    cv.width = 64; cv.height = 64;
-    var g = cv.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    var P = function (x, y, c, a) { g.fillStyle = c; g.globalAlpha = (a === undefined ? 1 : a); g.fillRect(x, y, 1, 1); g.globalAlpha = 1; };
-    var R = function (x, y, w, h, c, a) { g.fillStyle = c; g.globalAlpha = (a === undefined ? 1 : a); g.fillRect(x, y, w, h); g.globalAlpha = 1; };
-    draw(P, R);
-    return cv;
-  }
-  // 画一个 16×16 区块（整张贴图的 1/4）：只画皮肤/衣服纹理，不画五官
-  // 之前 bug：drawMobTile 的循环只画 x<16（左上区块），其它区块没画 → 采样到全黑。
-  function drawMobTile(P, R, seed, base, k0, kind, ox) {
-    ox = ox || 0;
-    for (var y = 0; y < 16; y++) for (var x = 0; x < 16; x++) {
-      var n = hashf(x, y, seed);
-      var sh = k0 * (0.84 + n * 0.32);
-      if (kind === 'bones' && y % 4 === 0) sh *= 0.68;
-      P(ox + x, y, mul(base, sh));
-    }
-  }
-  function drawMobFace(P, R, kind, ox) {
-    ox = ox || 0;
-    function Q(x, y, c) { P(ox + x, y, c); }
-    if (kind === 'zombie') {
-      R(ox + 3, 5, 3, 2, '#14210f'); R(ox + 10, 5, 3, 2, '#14210f');
-      Q(3, 5, '#9fe06a'); Q(12, 5, '#9fe06a');
-      R(ox + 6, 10, 4, 1, '#14210f'); R(ox + 5, 9, 1, 2, '#14210f'); R(ox + 10, 9, 1, 2, '#14210f');
-      R(ox + 6, 2, 4, 1, '#3f7a43');
-    } else if (kind === 'skeleton') {
-      R(ox + 3, 5, 3, 3, '#141414'); R(ox + 10, 5, 3, 3, '#141414');
-      Q(4, 6, '#c0c0ff'); Q(11, 6, '#c0c0ff');
-      R(ox + 5, 10, 6, 1, '#141414');
-      for (var i = 1; i < 6; i++) Q(5 + i, 11, i % 2 ? '#141414' : '#d8d8d0');
-      R(ox + 7, 12, 2, 2, '#141414');
-    } else if (kind === 'creeper') {
-      R(ox + 3, 5, 3, 3, '#101710'); R(ox + 10, 5, 3, 3, '#101710');
-      R(ox + 6, 7, 4, 3, '#101710');
-      R(ox + 5, 10, 2, 3, '#101710'); R(ox + 9, 10, 2, 3, '#101710'); R(ox + 6, 12, 4, 2, '#101710');
-    } else if (kind === 'spider') {
-      R(ox + 2, 4, 3, 2, '#e0463a'); R(ox + 11, 4, 3, 2, '#e0463a');
-      Q(3, 5, '#ffd0c0'); Q(12, 5, '#ffd0c0');
-      R(ox + 5, 7, 2, 2, '#e0463a'); R(ox + 9, 7, 2, 2, '#e0463a');
-      R(ox + 5, 11, 2, 3, '#1a120c'); R(ox + 9, 11, 2, 3, '#1a120c');
-    } else if (kind === 'slime') {
-      R(ox + 4, 6, 2, 2, '#14210f'); R(ox + 10, 6, 2, 2, '#14210f');
-      Q(4, 6, '#c8f0a0'); Q(10, 6, '#c8f0a0');
-      R(ox + 6, 11, 4, 1, '#14210f');
-    }
-  }
-  // 生成某贴图 kind 的 64×64 图：4 个 16×16 区块（块0 皮肤A / 块1 正面带脸 / 块2 皮肤B(侧) / 块3 衣服/身体）
-  function buildMobTex(texKind) {
-    return mobTexCanvas(function (P, R) {
-      var base, faceKind, bodyBase, k0 = 0.94;
-      if (texKind === 'zombie') { base = '#5f9d63'; faceKind = 'zombie'; bodyBase = '#2f6e8c'; }
-      else if (texKind === 'skeleton') { base = '#d8d8d0'; faceKind = 'skeleton'; bodyBase = '#d8d8d0'; }
-      else if (texKind === 'creeper') { base = '#5ca63a'; faceKind = 'creeper'; bodyBase = '#5ca63a'; }
-      else if (texKind === 'spider') { base = '#5a4433'; faceKind = 'spider'; bodyBase = '#4a3628'; }
-      else if (texKind === 'cave') { base = '#7a68b8'; faceKind = 'slime'; bodyBase = '#7a68b8'; }
-      else { base = '#58b83a'; faceKind = 'slime'; bodyBase = '#58b83a'; }
-      drawMobTile(P, R, 201, base, k0, 'plain', 0);
-      drawMobTile(P, R, 202, base, k0, 'plain', 16);
-      drawMobFace(P, R, faceKind, 16);
-      drawMobTile(P, R, 203, base, k0 * 0.92, 'plain', 32);
-      // 身体区（块3）：衣服/果冻/纹理
-      for (var y = 0; y < 16; y++) for (var x = 48; x < 64; x++) {
-        var n = hashf(x, y, 204);
-        var cc = mul(bodyBase, 0.84 + n * 0.3);
-        if (texKind === 'zombie' && y > 12) cc = mul('#204d63', 0.8 + n * 0.3);    // 僵尸衬衫下摆
-        if (texKind === 'skeleton' && y % 4 === 0) cc = mul(this_base(bodyBase), 0.62);
-        P(x, y, cc);
-      }
-      if (texKind === 'slime' || texKind === 'cave') {
-        R(50, 2, 5, 2, texKind === 'cave' ? '#c9b8f4' : '#c2f29b', 0.85);
-        R(4, 2, 5, 2, texKind === 'cave' ? '#c9b8f4' : '#c2f29b', 0.6);
-      }
-    });
-  }
-  function this_base(h) { return h; }
-  var mobTexOfCache = {};
   function mobTexOf(kind) {
     if (!MOB_TYPES[kind]) kind = 'slime';
     var key = MOB_TYPES[kind].tex || kind;
-    if (!mobTexOfCache[key]) {
-      var tx = new THREE.CanvasTexture(buildMobTex(key));
+    if (!mobTexCache[key]) {
+      var img = new Image();
+      var tx = new THREE.Texture(img);
       tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.NearestFilter;
       tx.generateMipmaps = false;
       if (THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding;
       tx.wrapS = tx.wrapT = THREE.ClampToEdgeWrapping;
-      mobTexOfCache[key] = tx;
+      img.onload = function () { tx.needsUpdate = true; };
+      img.src = (window.MOB_TEX_B64 && window.MOB_TEX_B64[key]) || '';
+      mobTexCache[key] = tx;
     }
-    return mobTexOfCache[key];
+    return mobTexCache[key];
   }
-
-  // 材质：同一张怪物贴图，Basic 直出（不走方向光，避免背光发黑）；受击闪红用偏红 color 拷贝
+  // 材质：Basic 直出（不走方向光，避免背光面发黑）。史莱姆原版贴图自带半透明（alpha≈0.53）。
   var mobMatCache = {};
   function mobMatOf(kind, opacity) {
-    var key = (MOB_TYPES[kind] ? MOB_TYPES[kind].tex : kind) + '|' + (opacity || 1);
+    var tex = (MOB_TYPES[kind] && MOB_TYPES[kind].tex) || kind;
+    var key = tex + '|' + (opacity === undefined ? 1 : opacity);
     if (!mobMatCache[key]) {
       var m = new THREE.MeshBasicMaterial({ map: mobTexOf(kind), fog: true });
-      if (opacity && opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
+      if (tex === 'slime') { m.transparent = true; m.opacity = opacity === undefined ? 1 : opacity; m.depthWrite = false; }
       mobMatCache[key] = m;
     }
     return mobMatCache[key];
@@ -2909,87 +2827,98 @@
   function mobHurtMat(kind) {
     var m = new THREE.MeshBasicMaterial({ map: mobTexOf(kind), fog: true });
     m.color.setRGB(1.0, 0.45, 0.42);
+    if ((MOB_TYPES[kind] && MOB_TYPES[kind].tex) === 'slime') { m.transparent = true; m.depthWrite = false; }
+    return m;
+  }
+  function mobWhiteMat(kind) {   // 引信点燃时的闪白（贴图乘一个 >1 的亮色）
+    var m = new THREE.MeshBasicMaterial({ map: mobTexOf(kind), fog: true });
+    m.color.setRGB(1.9, 1.9, 1.9);
     return m;
   }
 
-  // 按 UV 区块裁盒子面：
-  //   head=true：正面(+Z)用贴图 16..32 区块（带脸），其余面用 0..16（纯皮肤）或 32..48（后脑）
-  //   head=false：六面都用 48..64 区块（衣服/身体纹理，无五官）
-  // BoxGeometry 面顺序：0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z，每面 4 个顶点，uv 各在 0..1。
+  /* 原版 Box UV：皮肤按「上=顶面/底面，下=四个侧面」展开（w 宽 / h 高 / d 深，单位像素）：
+       (u+d, v)       w×d 顶面        (u+d+w, v)      w×d 底面
+       (u, v+d)       d×h 右侧面      (u+d, v+d)      w×h 正面
+       (u+d+w, v+d)   d×h 左侧面      (u+2d+w, v+d)   w×h 背面
+     BoxGeometry 面顺序：0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z；实体朝向 +Z，所以正面 = +Z。
+     贴图 y 向下、three 的 v 向上：v = 1 - y/texH 翻一下。 */
   var mobGeoCache = {};
-  function mobBoxGeo(w, h, d, head) {
-    var key = [w, h, d, head ? 1 : 0].join(',');
+  function mobGeoUV(w, h, d, u, v, texW, texH, frontRect) {
+    var key = [w, h, d, u, v, texW, texH, frontRect || ''].join(',');
     if (mobGeoCache[key]) return mobGeoCache[key];
     var geo = new THREE.BoxGeometry(w, h, d);
     var uv = geo.attributes.uv;
-    var S = 1 / 4;      // 贴图分 4 个 16×16 区块（占整张 64×64 的 1/4）
-    // 每个面的区块号：[u起点块, v起点块] 默认用 0..1 铺满整张贴图再改
-    // 贴图是 canvas 坐标（y 向下），three 的 uv y 向上：canvas 区块 y 行 → uv v 区间要翻
-    // CanvasTexture 默认 flipY=true：uv v=1 对应 canvas 顶行。块 by=0（canvas y0..16）在 uv 里 v=0.75..1
-    function setFace(f, bx, by) {
-      var u0 = bx * 0.25, v0 = 1 - (by + 1) * 0.25;
+    var 原uv = [];               // 存一份初始 0..1（后面叠 frontRect 时要按原始值算，不能在已缩放的 uv 上再缩）
+    for (var k0 = 0; k0 < uv.count; k0++) 原uv.push([uv.getX(k0), uv.getY(k0)]);
+    function rect(f, x, y, rw, rh) {
+      var u0 = x / texW, u1 = (x + rw) / texW;
+      var v1 = 1 - y / texH, v0 = 1 - (y + rh) / texH;
       for (var i = 0; i < 4; i++) {
         var idx = f * 4 + i;
-        uv.setXY(idx, u0 + uv.getX(idx) * 0.25, v0 + uv.getY(idx) * 0.25);
+        uv.setXY(idx, u0 + 原uv[idx][0] * (u1 - u0), v0 + 原uv[idx][1] * (v1 - v0));
       }
     }
-    if (head) {
-      // 侧面/后脑/顶底：皮肤（块0/2），正面 +Z：带脸（块1）
-      setFace(0, 2, 0); setFace(1, 2, 0);
-      setFace(2, 0, 0); setFace(3, 0, 0);
-      setFace(4, 1, 0); setFace(5, 0, 0);
-    } else {
-      for (var f = 0; f < 6; f++) setFace(f, 3, 0);
-    }
+    rect(4, u + d, v + d, w, h);              // +Z 正面
+    rect(5, u + 2 * d + w, v + d, w, h);      // -Z 背面
+    rect(0, u + d + w, v + d, d, h);          // +X：实体左侧面
+    rect(1, u, v + d, d, h);                  // -X：实体右侧面
+    rect(2, u + d, v, w, d);                  // +Y 顶面
+    rect(3, u + d + w, v, w, d);              // -Y 底面
+    if (frontRect) rect(4, frontRect[0], frontRect[1], frontRect[2], frontRect[3]);
     uv.needsUpdate = true;
     mobGeoCache[key] = geo;
     return geo;
   }
-  function mobBox(g, w, h, d, x, y, z, mat, head) {
-    var mesh = new THREE.Mesh(mobBoxGeo(w, h, d, !!head), mat);
+  // 按原版 UV 挂一个盒子（参数全用「模型像素」，16 px = 1 格方块，与原版一致；整体再缩到 T.h 高）
+  function mBox(g, w, h, d, x, y, z, mat, u, v, texW, texH, frontRect) {
+    var mesh = new THREE.Mesh(mobGeoUV(w, h, d, u, v, texW, texH, frontRect), mat);
     mesh.position.set(x, y, z);
     g.add(mesh);
     return mesh;
   }
   // 肢体枢轴：在 (x,y,z) 建空 Group，盒子从枢轴往下挂（h 高），rotation.x 绕肩/胯摆动
-  function mobLimb(g, w, h, d, x, y, z, mat, down) {
+  function mLimb(g, w, h, d, x, y, z, mat, u, v, texW, texH) {
     var p = new THREE.Group();
     p.position.set(x, y, z);
-    var mesh = new THREE.Mesh(mobBoxGeo(w, h, d, false), mat);
-    mesh.position.y = down === false ? h / 2 : -h / 2;
+    var mesh = new THREE.Mesh(mobGeoUV(w, h, d, u, v, texW, texH), mat);
+    mesh.position.y = -h / 2;
     p.add(mesh);
     g.add(p);
     p.userData.mesh = mesh;
     return p;
   }
 
-  // 按种类搭带贴图的真模型（方块人骨架：躯干/头/双臂/双腿都是带枢轴的肢体，行走摆腿摆臂、攻击抬手）
+  // 按种类搭带原版贴图的模型（尺寸用原版模型像素：僵尸/骷髅 32px 高、苦力怕 26px、蜘蛛约 12px）
   function buildMobModel(kind, T) {
     var g = new THREE.Group();
-    var mat = mobMatOf(kind, 1);
+    var mat = mobMatOf(kind);
     var rig = { legs: [], arms: [], kind: kind };
+    var s = 1 / 16;
     if (kind === 'zombie') {
-      // 僵尸：蓝裤腿 + 蓝衬衫 + 绿皮头；双臂向前平举（原版僵尸姿势）
-      rig.legs.push(mobLimb(g, 0.2, 0.38, 0.2, -0.11, 0.42, 0, mat));
-      rig.legs.push(mobLimb(g, 0.2, 0.38, 0.2, 0.11, 0.42, 0, mat));
-      mobBox(g, 0.44, 0.38, 0.26, 0, 0.61, 0, mat);
-      var armL = mobLimb(g, 0.15, 0.38, 0.15, -0.3, 0.8, 0, mat);
-      var armR = mobLimb(g, 0.15, 0.38, 0.15, 0.3, 0.8, 0, mat);
-      armL.rotation.x = -1.35; armR.rotation.x = -1.35;
-      rig.arms.push(armL, armR);
-      rig.head = mobBox(g, 0.36, 0.36, 0.36, 0, 0.98, 0, mat, true);
+      // 僵尸（humanoid，64×64）：头 8×8×8 @(0,0)、身 8×12×4 @(16,16)、手脚 4×12×4 @(0,16)/(40,16)
+      s = T.h / 32;
+      rig.legs.push(mLimb(g, 4, 12, 4, -2, 12, 0, mat, 0, 16, 64, 64));
+      rig.legs.push(mLimb(g, 4, 12, 4, 2, 12, 0, mat, 0, 16, 64, 64));
+      mBox(g, 8, 12, 4, 0, 18, 0, mat, 16, 16, 64, 64);
+      var zArmL = mLimb(g, 4, 12, 4, -6, 24, 0, mat, 40, 16, 64, 64);
+      var zArmR = mLimb(g, 4, 12, 4, 6, 24, 0, mat, 40, 16, 64, 64);
+      zArmL.rotation.x = -1.35; zArmR.rotation.x = -1.35;   // 原版僵尸：双臂向前平举
+      rig.arms.push(zArmL, zArmR);
+      rig.head = mBox(g, 8, 8, 8, 0, 28, 0, mat, 0, 0, 64, 64);
     } else if (kind === 'skeleton') {
-      // 骷髅：细骨四肢 + 肋骨身 + 骨白头；手持弓（挂在右臂上，随手臂摆动）
-      rig.legs.push(mobLimb(g, 0.1, 0.42, 0.1, -0.1, 0.44, 0, mat));
-      rig.legs.push(mobLimb(g, 0.1, 0.42, 0.1, 0.1, 0.44, 0, mat));
-      mobBox(g, 0.3, 0.36, 0.17, 0, 0.64, 0, mat);
-      var sArmL = mobLimb(g, 0.08, 0.38, 0.08, -0.22, 0.8, 0, mat);
-      var sArmR = mobLimb(g, 0.08, 0.38, 0.08, 0.22, 0.8, 0, mat);
+      // 骷髅（64×32）：2px 细骨头四肢；弓挂在右臂上（跟着手臂摆）
+      s = T.h / 32;
+      rig.legs.push(mLimb(g, 2, 12, 2, -2, 12, 0, mat, 0, 16, 64, 32));
+      rig.legs.push(mLimb(g, 2, 12, 2, 2, 12, 0, mat, 0, 16, 64, 32));
+      mBox(g, 8, 12, 4, 0, 18, 0, mat, 16, 16, 64, 32);
+      var sArmL = mLimb(g, 2, 12, 2, -5, 24, 0, mat, 40, 16, 64, 32);
+      var sArmR = mLimb(g, 2, 12, 2, 5, 24, 0, mat, 40, 16, 64, 32);
       rig.arms.push(sArmL, sArmR);
-      rig.head = mobBox(g, 0.32, 0.32, 0.32, 0, 0.96, 0, mat, true);
-      // 弓：细木条 3 段 + 弦，挂在持弓右臂下
+      rig.head = mBox(g, 8, 8, 8, 0, 28, 0, mat, 0, 0, 64, 32);
+      // 弓：和原来一样的方块造型，用「格」为单位搭好后缩回像素坐标（×32 = 1 格）
       var bow = new THREE.Group();
-      bow.position.set(0.02, -0.36, 0.14);
+      bow.position.set(0.64, -11.52, 4.48);
+      bow.scale.setScalar(32);
       var bowM = new THREE.MeshBasicMaterial({ color: 0x8a6031, fog: true });
       var stringM = new THREE.MeshBasicMaterial({ color: 0xdddddd, fog: true });
       var geo1 = new THREE.BoxGeometry(0.04, 0.18, 0.04), geo2 = new THREE.BoxGeometry(0.04, 0.2, 0.04);
@@ -3001,45 +2930,43 @@
       sArmR.add(bow);
       rig.bow = bow;
     } else if (kind === 'creeper') {
-      // 苦力怕：四条短腿 + 高身子 + 方头，脸画在头正面
-      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, -0.14, 0.3, 0.13, mat));
-      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, 0.14, 0.3, 0.13, mat));
-      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, -0.14, 0.3, -0.13, mat));
-      rig.legs.push(mobLimb(g, 0.17, 0.3, 0.17, 0.14, 0.3, -0.13, mat));
-      mobBox(g, 0.46, 0.46, 0.32, 0, 0.53, 0, mat);
-      rig.head = mobBox(g, 0.44, 0.44, 0.42, 0, 0.98, 0, mat, true);
+      // 苦力怕（64×32）：头 8×8×8 @(0,0)、身 8×12×4 @(16,16)、四条 4×6×4 短腿 @(0,16)
+      s = T.h / 26;
+      rig.legs.push(mLimb(g, 4, 6, 4, -2, 6, 2, mat, 0, 16, 64, 32));
+      rig.legs.push(mLimb(g, 4, 6, 4, 2, 6, 2, mat, 0, 16, 64, 32));
+      rig.legs.push(mLimb(g, 4, 6, 4, -2, 6, -2, mat, 0, 16, 64, 32));
+      rig.legs.push(mLimb(g, 4, 6, 4, 2, 6, -2, mat, 0, 16, 64, 32));
+      mBox(g, 8, 12, 4, 0, 12, 0, mat, 16, 16, 64, 32);
+      rig.head = mBox(g, 8, 8, 8, 0, 22, 0, mat, 0, 0, 64, 32);
     } else if (kind === 'spider' || kind === 'cave') {
-      // 蜘蛛：前后两段身子 + 8 条腿（每条两节：斜出的上节 + 落地的下节），头正面有红眼
-      mobBox(g, 0.52, 0.34, 0.46, 0, 0.36, -0.2, mat);
-      mobBox(g, 0.34, 0.28, 0.3, 0, 0.33, 0.24, mat, true);
-      // 每条腿 = 根部枢轴 Group（放在身子侧缘），里面两节：上节向外+向上斜，下节着地。
-      // 枢轴挂 rig.legs，animateMob 摆 rotation.x 时整条腿一起前后摆。
-      for (var li = 0; li < 4; li++) {
-        var lz = 0.16 - li * 0.15;
-        for (var side = -1; side <= 1; side += 2) {
+      // 蜘蛛（64×32）：头 8×8×8 @(32,4)、胸 6×6×6 @(0,0)、腹 10×8×12 @(0,12)、8 条 16×2×2 长腿 @(18,0)
+      s = T.h / 16;   // 腿伸直后整体半宽约 19px；1/16 缩放下总宽 ~1.7 格（原版蜘蛛约 1.4 格）
+      mBox(g, 10, 8, 12, 0, 4, -4, mat, 0, 12, 64, 32);    // 腹（后段）
+      mBox(g, 6, 6, 6, 0, 3, 2, mat, 0, 0, 64, 32);        // 胸（中段）
+      rig.head = mBox(g, 8, 8, 8, 0, 4, 9, mat, 32, 4, 64, 32);   // 头在前面（带 8 只红眼）
+      var 腿角 = [-0.72, -0.45, 0.45, 0.72];
+      for (var lzi = 0; lzi < 4; lzi++) {
+        for (var lside = -1; lside <= 1; lside += 2) {
           var hip = new THREE.Group();
-          hip.position.set(side * 0.24, 0.36, lz);
-          hip.rotation.z = side > 0 ? -0.55 : 0.55;     // 整条腿从身侧斜向外上方
-          var upMesh = new THREE.Mesh(mobBoxGeo(0.3, 0.06, 0.06, false), mat);
-          upMesh.position.set(side * 0.15, 0, 0);
-          hip.add(upMesh);
-          var knee = new THREE.Group();
-          knee.position.set(side * 0.3, 0, 0);
-          var dnMesh = new THREE.Mesh(mobBoxGeo(0.06, 0.36, 0.06, false), mat);
-          dnMesh.position.set(0, -0.18, 0);
-          knee.add(dnMesh);
-          hip.add(knee);
+          hip.position.set(lside * 3, 4, 1 - lzi * 1.6);
+          hip.rotation.y = lside > 0 ? 腿角[lzi] : -腿角[lzi];
+          hip.userData.side = lside;
+          var legMesh = new THREE.Mesh(mobGeoUV(16, 2, 2, 18, 0, 64, 32), mat);
+          legMesh.position.x = lside * 8;
+          hip.add(legMesh);
           g.add(hip);
           rig.legs.push(hip);
         }
       }
     } else {
-      // 史莱姆：半透明外皮 + 内核，头顶正面有眼睛嘴
-      var outer = mobMatOf('slime', 0.72);
-      var inner = mobMatOf('slime', 0.95);
-      mobBox(g, T.sx, T.sy, T.sz, 0, T.by, 0, outer, true);
-      mobBox(g, T.sx * 0.5, T.sy * 0.5, T.sz * 0.5, 0, T.by * 0.86, 0, inner);
+      // 史莱姆（64×32）：半透明外层 8×8×8 @(0,0)（原版贴图自带 alpha）+ 实心内核 6×6×6 @(0,16)；
+      // 正脸用贴图右上 (32,0) 的 8×8 五官块（原版 slime 的眼睛和嘴）
+      s = T.sx / 8;
+      mBox(g, 8, 8, 8, 0, 4, 0, mat, 0, 0, 64, 32, [32, 0, 8, 8]);
+      mBox(g, 6, 6, 6, 0, 4, 0, mat, 0, 16, 64, 32);
     }
+    g.scale.setScalar(s);
+    g.userData.baseScale = s;
     g.userData.rig = rig;
     return g;
   }
@@ -3058,6 +2985,7 @@
       drop: T.drop,
       hurt: 0, onGround: false, stuck: 0, jumpCd: 0, boostT: 0,
       hurtT: 0, lastHurt: 0,   // 受击后伤害免疫：0.5 秒内只结算比上次更高的差值（原版）
+      fuse: 0, boom: 0,        // 苦力怕引信：>0 表示已点燃（剩多少秒炸），boom=1 表示这一帧该爆了
       atkWind: 0, atkAnim: 0, walkPh: Math.random() * 6.28, walkAmt: 0, squash: 0
     };
   }
@@ -3087,45 +3015,59 @@
       if (rig.legs[1]) rig.legs[1].rotation.x = -s2;
       if (rig.legs[2]) rig.legs[2].rotation.x = -s2;
     } else if (rig.kind === 'spider' || rig.kind === 'cave') {
-      // 8 条腿交错摆：同侧 4 条按 0/π 交替相位，对侧反相；只动 rotation.x，不动斜出的 rotation.z
+      // 8 条腿交错摆：同侧 4 条按 0/π 交替相位，对侧反相；腿是横向伸出的长条，
+      // 绕根部上下摆是 rotation.z（左腿和右腿方向相反，符号乘 side）
       for (var i = 0; i < rig.legs.length; i++) {
         var side = i % 2;                         // 0=左 1=右
         var idx = (i - side) / 2;                 // 第几条（0..3）
         var ph = m.walkPh * 1.4 + idx * 1.15 + (side ? Math.PI : 0);
-        rig.legs[i].rotation.x = Math.sin(ph) * 0.45 * m.walkAmt;
+        rig.legs[i].rotation.z = Math.sin(ph) * 0.32 * m.walkAmt * (rig.legs[i].userData.side > 0 ? -1 : 1);
       }
     }
-    if (rig.kind === 'slime' || rig.kind === 'cave') {
+    if (rig.kind === 'slime') {
       var sq = m.squash;
       if (sq > 0) { m.squash = Math.max(0, sq - dt * 4); sq = m.squash; }
       var sy = 1 + sq * 0.35 + (m.onGround ? 0 : -0.12);
       var sxz = 1 - sq * 0.2 + (m.onGround ? 0 : 0.1);
-      m.obj.scale.set(sxz, sy, sxz);
+      var bs0 = m.obj.userData.baseScale || 1;
+      m.obj.scale.set(bs0 * sxz, bs0 * sy, bs0 * sxz);
+    }
+    // 苦力怕引信：点燃后身体随引信膨胀（原版 1.0 → 1.22 的抖动）
+    if (rig.kind === 'creeper') {
+      var bs = m.obj.userData.baseScale || 1;
+      if (m.fuse > 0) {
+        var fk = 1 - Math.max(0, m.fuse) / 1.5;
+        m.obj.scale.setScalar(bs * (1 + fk * 0.22 + Math.sin(m.fuse * 60) * 0.012));
+      } else if (m.obj.scale.x !== bs) m.obj.scale.setScalar(bs);
     }
     if (m.atkAnim > 0) {
       m.atkAnim = Math.max(0, m.atkAnim - dt);
       var w = Math.sin((0.45 - m.atkAnim) / 0.45 * Math.PI) * 0.16;
       m.obj.rotation.x = -w;
     } else if (m.obj.rotation.x !== 0) m.obj.rotation.x = 0;
-    // 受击：整体闪红（材质换偏红版本）并结束还原
+    // 材质切换：受击闪红 > 引信闪白（每 0.1 秒闪一次）> 原材质。
+    // 用一套 _curMat 标记切换，红闪和闪白不会互相打架。
     if (m.hurt > 0) m.hurt -= dt;
-    if (m.hurt > 0 && !m._flashing) {
-      m._flashing = true;
+    var 换材质 = null;
+    if (m.hurt > 0) {
       if (!m._hurtMat) m._hurtMat = mobHurtMat(m.kind);
-      m.obj.traverse(function (o) { if (o.isMesh && !o.userData._origMat) { o.userData._origMat = o.material; o.material = m._hurtMat; } });
-    } else if (m.hurt <= 0 && m._flashing) {
-      m._flashing = false;
-      m.obj.traverse(function (o) { if (o.isMesh && o.userData._origMat) { o.material = o.userData._origMat; o.userData._origMat = null; } });
+      换材质 = m._hurtMat;
+    } else if (m.fuse > 0 && (((m.fuse * 10) | 0) % 2 === 0)) {
+      if (!m._flashMat) m._flashMat = mobWhiteMat(m.kind);
+      换材质 = m._flashMat;
     }
-  }
-  // 受击闪红入口（联机客机也会直接置 hurt）
-  function mobFlash(m, on) {
-    if (!on) {
-      if (m._hurtMat) m.obj.traverse(function (o) { if (o.isMesh && o.userData._origMat) { o.material = o.userData._origMat; o.userData._origMat = null; } });
-      return;
+    if (m._curMat !== 换材质) {
+      m._curMat = 换材质;
+      m.obj.traverse(function (o) {
+        if (!o.isMesh) return;
+        if (换材质) {
+          if (!o.userData._origMat) o.userData._origMat = o.material;
+          o.material = 换材质;
+        } else if (o.userData._origMat) {
+          o.material = o.userData._origMat; o.userData._origMat = null;
+        }
+      });
     }
-    if (!m._hurtMat) m._hurtMat = mobHurtMat(m.kind);
-    m.obj.traverse(function (o) { if (o.isMesh && !o.userData._origMat) { o.userData._origMat = o.material; o.material = m._hurtMat; } });
   }
 
   // 刷怪亮度：MC 原版规则是「亮度 ≤ 7 才刷怪」。这里用现有的昼夜 + 露天
@@ -3206,6 +3148,27 @@
         m.hurtT -= dt;
         if (m.hurtT <= 0) { m.hurtT = 0; m.lastHurt = 0; }
       }
+      // 苦力怕引信（Java 原版）：玩家进入 3 格内点燃 1.5 秒引信并嘶嘶响；
+      // 点燃后玩家跑出 7 格之外就熄灭，引信烧完在循环外统一结算爆炸（见 苦力怕爆炸）
+      if (m.kind === 'creeper') {
+        var 爆距 = Math.hypot(P.pos.x - m.pos.x, P.pos.z - m.pos.z);
+        var 点燃 = !dead && 爆距 <= 3 && Math.abs(P.pos.y - m.pos.y) < 2.5;
+        if (!点燃 && NET.on && NET.host) {
+          for (var fpk in NET.peers) {
+            var fpa = NET.peers[fpk];
+            if (Math.hypot(fpa.pos.x - m.pos.x, fpa.pos.z - m.pos.z) <= 3) { 点燃 = true; break; }
+          }
+        }
+        if (点燃) {
+          if (!(m.fuse > 0)) { m.fuse = 1.5; sfx(520, 0.9, 'sawtooth', 0.05); }
+        } else if (m.fuse > 0 && 爆距 > 7) {
+          m.fuse = 0;
+        }
+        if (m.fuse > 0) {
+          m.fuse -= dt;
+          if (m.fuse <= 0) m.boom = 1;
+        }
+      }
       // 被击退后的失控窗口：本帧速度由击退决定，AI 不抢方向；同时做船只阻力式减速
       if (m.击退中 > 0) {
         m.击退中 -= dt;
@@ -3234,8 +3197,9 @@
       var dpx = P.pos.x - m.pos.x, dpz = P.pos.z - m.pos.z;
       var dp = Math.hypot(dpx, dpz);
       // 贴到身上就撞一下（带前摇：先抬手 0.12s，到点才出手，出手前玩家躲开就打空）
+      // 苦力怕不近战：它只会点燃引信然后炸（原版）
       m.atkWind = Math.max(0, (m.atkWind || 0) - dt);
-      if (dp < 1.25 && Math.abs(P.pos.y - m.pos.y) < 1.7) {
+      if (m.kind !== 'creeper' && dp < 1.25 && Math.abs(P.pos.y - m.pos.y) < 1.7) {
         m.atkCd = (m.atkCd || 0) - dt;
         if (m.atkCd <= 0) {
           if (!m.swingAt) { m.swingAt = 0.12; m.atkWind = 0.12; }
@@ -3323,7 +3287,7 @@
           var gx = pa.pos.x - m.pos.x, gz = pa.pos.z - m.pos.z;
           var gd = Math.hypot(gx, gz);
           var ck = 'c' + pk;
-          if (gd < 1.05 && Math.abs(pa.pos.y - m.pos.y) < 1.7) {
+          if (m.kind !== 'creeper' && gd < 1.05 && Math.abs(pa.pos.y - m.pos.y) < 1.7) {
             m[ck] = (m[ck] || 0) - dt;
             if (m[ck] <= 0) {
               m[ck] = 1.35;
@@ -3333,6 +3297,87 @@
           } else if (m[ck] > 0) m[ck] -= dt;
         }
       }
+    }
+    // 引信烧完的苦力怕：在循环外统一引爆（爆炸会连带删掉别的怪，边遍历边删会漏）
+    for (var bi = mobs.length - 1; bi >= 0; bi--) {
+      var bm = mobs[bi];
+      if (!bm || !bm.boom) continue;   // 前一波爆炸可能已经删了怪，数组变短
+      scene.remove(bm.obj);
+      mobs.splice(bi, 1);
+      苦力怕爆炸(bm.pos.x, bm.pos.y, bm.pos.z);
+    }
+  }
+
+  // 原版苦力怕爆炸（Java）：威力 3。爆心半径 6 格（2×威力）内按距离衰减：
+  //   伤害 = (f² + f) / 2 × 7 × 半径 + 1，f = 1 − 距离/半径 → 贴脸 43、约 3 格 12、6 格外 0
+  // 周围方块炸出一个约 3 格的坑（越靠外越随缘），不炸基岩/床/门/火把（免得炸出半截的床、两格门）
+  function 苦力怕爆炸(x, y, z) {
+    var 爆炸威力 = 3;
+    var 半径 = 爆炸威力 * 2;          // 6 格
+    var cx = x, cy = y + 0.6, cz = z;
+    function 爆炸伤害(f) { return (f * f + f) / 2 * 7 * 半径 + 1; }
+
+    // 玩家
+    var pdx = P.pos.x - cx, pdy = (P.pos.y + 0.9) - cy, pdz = P.pos.z - cz;
+    var pd = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+    if (pd < 半径) {
+      var pf = 1 - pd / 半径;
+      damagePlayer(爆炸伤害(pf), pdx, pdz, { 力量: pf });   // 击退：从爆心向外推
+    }
+    // 其它生物
+    for (var i = mobs.length - 1; i >= 0; i--) {
+      var m = mobs[i];
+      var mx = m.pos.x - cx, my = (m.pos.y + m.h * 0.5) - cy, mz = m.pos.z - cz;
+      var md = Math.sqrt(mx * mx + my * my + mz * mz);
+      if (md >= 半径) continue;
+      var mf = 1 - md / 半径;
+      m.hp -= 爆炸伤害(mf); m.hurt = 0.28;
+      if (m.kind !== 'creeper') 击退生物(m, mx, mz, mf, 0);
+      if (m.hp <= 0) {
+        spawnParticles(m.pos.x, m.pos.y + 0.4, m.pos.z, (MOB_TYPES[m.kind] && MOB_TYPES[m.kind].part) || '#76cf4f', 12);
+        scene.remove(m.obj); mobs.splice(i, 1);
+      }
+    }
+    // 爆炸炸方块：球半径 3，越靠外活的概率越高
+    var 方块半径 = 3;
+    var bx0 = Math.floor(cx - 方块半径), bx1 = Math.floor(cx + 方块半径);
+    var by0 = Math.max(1, Math.floor(cy - 方块半径)), by1 = Math.floor(cy + 方块半径);
+    var bz0 = Math.floor(cz - 方块半径), bz1 = Math.floor(cz + 方块半径);
+    for (var bx = bx0; bx <= bx1; bx++) {
+      for (var by = by0; by <= by1; by++) {
+        for (var bz = bz0; bz <= bz1; bz++) {
+          var id = getBlock(bx, by, bz);
+          if (!id) continue;
+          var def = BLOCKS[id];
+          if (!def || def.unbreakable || def.bed || def.door || def.torch) continue;
+          var bdx = bx + 0.5 - cx, bdy = by + 0.5 - cy, bdz = bz + 0.5 - cz;
+          var bd = Math.sqrt(bdx * bdx + bdy * bdy + bdz * bdz);
+          if (bd > 方块半径 * (0.55 + Math.random() * 0.45)) continue;
+          setBlock(bx, by, bz, 0);
+          if (Math.random() < 0.12) spawnParticles(bx + 0.5, by + 0.5, bz + 0.5, def.color || '#888888', 1);
+        }
+      }
+    }
+    // 特效：烟 + 火星 + 低音轰鸣
+    for (var k = 0; k < 24; k++) {
+      spawnParticles(cx + (Math.random() - 0.5) * 3, cy + Math.random() * 1.4, cz + (Math.random() - 0.5) * 3,
+        k % 3 ? '#d8d8d8' : '#ffd27a', 1);
+    }
+    sfx(70, 0.5, 'sawtooth', 0.2);
+    sfx(140, 0.3, 'square', 0.12);
+    if (Math.hypot(P.pos.x - cx, P.pos.z - cz) < 12) vibrate([40, 40, 80]);
+    // 联机（房主）：把爆炸半径内的远端玩家一起炸到，并广播一个特效包
+    if (NET.on && NET.host) {
+      for (var pk in NET.peers) {
+        var pa = NET.peers[pk];
+        var ex = pa.pos.x - cx, ey = (pa.pos.y + 0.9) - cy, ez = pa.pos.z - cz;
+        var ed = Math.sqrt(ex * ex + ey * ey + ez * ez);
+        if (ed < 半径) {
+          var ef = 1 - ed / 半径;
+          netSend({ t: 'hurt', to: +pk, n: 爆炸伤害(ef), dx: ex, dz: ez, kb: ef });
+        }
+      }
+      netSend({ t: 'boom', x: cx, y: cy, z: cz });
     }
   }
 
@@ -7174,6 +7219,14 @@
           if (mm.hp <= 0) { scene.remove(mm.obj); var ix = mobs.indexOf(mm); if (ix >= 0) mobs.splice(ix, 1); }
         }
         break;
+      case 'boom':
+        // 房主那边苦力怕爆了：客机这边只补视觉/音效（伤害由房主按距离算完单独发 hurt）
+        for (var bq = 0; bq < 20; bq++) {
+          spawnParticles(m.x + (Math.random() - 0.5) * 3, m.y + Math.random() * 1.4, m.z + (Math.random() - 0.5) * 3,
+            bq % 3 ? '#d8d8d8' : '#ffd27a', 1);
+        }
+        sfx(70, 0.5, 'sawtooth', 0.18);
+        break;
       case 'hurt':
         if (m.to === NET.myId) {
           damagePlayer(m.n || 2, m.dx, m.dz, { 力量: m.kb });
@@ -7934,7 +7987,7 @@
     mobInfo: function (i) {
       var m = mobs[i]; if (!m) return null;
       return { x: m.pos.x, y: m.pos.y, z: m.pos.z, hp: m.hp, kind: m.kind, hurtT: m.hurtT || 0, lastHurt: m.lastHurt || 0,
-        dx: m.dx || 0, dz: m.dz || 0, vy: m.vy || 0, onGround: !!m.onGround, kbT: m.击退中 || 0 };
+        dx: m.dx || 0, dz: m.dz || 0, vy: m.vy || 0, onGround: !!m.onGround, kbT: m.击退中 || 0, fuse: m.fuse || 0 };
     },
     // 调试/自动化：让玩家看向某个点（等同 aimAt 但不要求能打到方块）
     lookAt: function (x, y, z) {

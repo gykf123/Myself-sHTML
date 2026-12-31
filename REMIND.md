@@ -936,3 +936,21 @@
 - **事故与恢复**：收尾时 `git checkout 34f0bfe -- .` 误把工作区改动全覆回旧版（`game.js`/`index.html`/`REMIND.md` 本轮改动全丢），靠 `~/.codebuddy/file-history` 的 v272/v68 快照 + 日志里 23:37 的两次文本编辑恢复为最终版，全套验收重跑通过。**教训：rebase/清理前先 commit 当前改动，别用 `checkout -- .` 覆盖未提交文件。**
 - **版本**：`index.html` 缓存 `game.js?v=20261230a`。
 - **公告仍未发**：本环境无 Supabase 管理员凭据，无法以管理员态调 fs-notify announce。
+
+### 2026-12-31 补记（原版怪物贴图 + 苦力怕爆炸）
+- **需求**：怪物贴图是假的（纯色块 + 手绘五官，一眼假）；苦力怕不爆炸（之前根本没有爆炸代码，只有近战伤害）。
+- **原版怪物贴图**：新增 `sandbox/mob-tex.js`（`window.MOB_TEX_B64`，内联 Minecraft Java 1.20.4 原版实体贴图 6 张：zombie 64×64，skeleton/creeper/spider/cave/slime 64×32；`index.html` 在 `game.js` 前引入）。`mobTexOf()` 改为 `new Image()` + `data:` URL 的 `THREE.Texture`（onload 后 `needsUpdate`）；删掉自绘贴图的 `mobTexCanvas/drawMobTile/drawMobFace/buildMobTex/this_base`。
+- **原版 Box UV**（`mobGeoUV(w,h,d,u,v,texW,texH,frontRect)`）：上排 `(u+d,v)` 顶面 / `(u+d+w,v)` 底面，下排 `(u,v+d)` 右侧 / `(u+d,v+d)` 正面 / `(u+d+w,v+d)` 左侧 / `(u+2d+w,v+d)` 背面；面序 0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z 对应；v 用 `1-y/texH` 翻（canvas y 向下 vs three v 向上）。
+- **模型重写**（像素坐标，16px=1 格）：僵尸/骷髅 32px 高（头 0,0 / 身 16,16 / 手脚 0,16 · 40,16；骷髅四肢 2px 粗、弓挂右臂），苦力怕 26px（头 0,0 / 身 16,16 / 四条 4×6×4 腿 0,16），蜘蛛头 (32,4) / 胸 (0,0) / 腹 (0,12) + 8 条 16×2×2 长腿 (18,0)（`rotation.y` 张开 ±0.72/±0.45，`rotation.z` 摆动），史莱姆外层 8×8×8 @(0,0)（贴图自带 alpha 半透明）+ 内核实心 6×6×6 @(0,16) + 正脸用 (32,0) 8×8 五官块。各怪再按 `T.h / 模型高` 缩（蜘蛛 T.h/16 让总宽 ~1.7 格），`g.userData.baseScale` 留给史莱姆挤压动画乘回去。史莱姆用 `transparent:true + depthWrite:false`。
+- **材质切换统一**：受击红闪 > 引信闪白（每 0.1s 闪一次，`mobWhiteMat` color 1.9）> 原材质，用 `m._curMat` 标记；删掉老的 `_flashing` 逻辑和未用的 `mobFlash()`。
+- **坑**：`mobGeoUV` 里 `rect()` 在 ui=1 时是 `u0 + uv*(u1-u0)`——如果先在面 4 上做一次再对同一面调 `rect` 会把已缩放的 uv 又缩一遍（史莱姆正脸不显示就是这个）；改为先存 `原uv` 快照，每次 rect 都从 0..1 算。
+- **苦力怕爆炸**（`game.js` 的 `updateMobs` + 新增 `苦力怕爆炸(x,y,z)`）：
+  - 引信：玩家 3 格内（垂直 <2.5）点燃 1.5 秒，嘶嘶声 `sfx(520,…)`；玩家跑出 7 格外熄灭；联机房主也检查 peers 距离。引信期间身体随进度膨胀 1→1.22 + 闪白。
+  - 苦力怕不再近战（本地和房主对 peer 的判定都排除 creeper）。
+  - `m.boom=1` 在 `updateMobs` 循环外统一引爆（边遍历边删会漏/数组越界；循环外也加了 `!bm` 守卫）。
+  - 数值按 Wiki：威力 3、半径 `2×威力=6`；`f = 1 − d/6`，`伤害 = (f²+f)/2×7×6+1`（贴脸 43、2.95 格 17.1、6 格 0）；玩家 `damagePlayer(伤害, dx, dz, {力量:f})`（从爆心向外击退）、生物扣血 + `击退生物`、其他苦力怕不互推。
+  - 方块：球半径 3 渐次破坏（`bd > 3*(0.55+rand*0.45)` 留手），跳过基岩/床/门/火把；`setBlock(...,0)` 自动走联机同步。粒子（烟+火星）+ 双音效 + 近处震动。
+  - 联机：房主对半径内像素级 peer 发 `hurt` 并按距离算伤害、广播 `boom`（客机 `case 'boom'` 只放特效）。
+- **验收**（Playwright xvfb+SwiftShader）：6 种怪近景截图贴图全部像原版（苦力怕脸、僵尸黑眼窝、骷髅弓、蜘蛛 8 红眼、史莱姆绿面）；`mobModel` 六种 minY 全 0；`test_fuse.py` 引信 1.5s 采样（1.24→0.21→爆）；`test_creeper3.py` 2.95 格 20→2.7（-17.3，公式 17.11）、击退水平 ~10.26、近身 2.5 格 20→0 死亡、1.5 格处僵尸被炸死；`test_creeper2.py` 平台方块 49→34、跑出 8 格后 `mobs=1` 不爆；`verify_mobs_final.py` / `verify_bw4.py` / `test_plock.py` / `test_combat.py` / `test_cd.py` 全过，无 JS 错；`node --check` 通过。
+- **版本**：`index.html`：`mob-tex.js?v=20261231a` + `game.js?v=20261231a`。
+- **公告仍未发**：本环境无 Supabase 管理员凭据（`/root/.supabase/` 只有 agent-gh.env，无 pat.env），需凭据恢复后补发。
