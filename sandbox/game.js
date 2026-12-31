@@ -66,8 +66,20 @@
     78: { name: '绿羊毛', top: 27, side: 27, bottom: 27, color: '#5e7c16', hard: 0.8 },
     79: { name: '黄羊毛', top: 28, side: 28, bottom: 28, color: '#e5c158', hard: 0.8 },
     80: { name: '橙羊毛', top: 29, side: 29, bottom: 29, color: '#d87f33', hard: 0.8 },
-    81: { name: '白羊毛', top: 30, side: 30, bottom: 30, color: '#eeeeee', hard: 0.8 }
+    81: { name: '白羊毛', top: 30, side: 30, bottom: 30, color: '#eeeeee', hard: 0.8 },
+    // ---- 流体 & 箱子 ----
+    // 水 86=水源；90..96 = 流动水（fluidLevel 1..7，7 最远）。岩浆 87=岩浆源；97..100 = 流动岩浆（1..4）。
+    // fluidLevel 0 = 源；>0 = 流淌等级（离源几格）。fluid:'water'|'lava' 给碰撞/渲染/流动判定用。
+    86: { name: '水',   top: 32, side: 32, bottom: 32, color: '#3f76e4', hard: Infinity, fluid: 'water', fluidLevel: 0 },
+    87: { name: '岩浆', top: 33, side: 33, bottom: 33, color: '#d45a1c', hard: Infinity, fluid: 'lava', fluidLevel: 0 },
+    // 箱子：2 秒斧头，掉的是物品 68（箱子）——和床/门一样「方块号 ≠ 物品号」
+    88: { name: '箱子', top: 34, side: 35, bottom: 35, color: '#a3692f', hard: 2.0, tool: 'axe', drop: 68 }
   };
+  // 流动的水 / 岩浆：同一个方块定义，只是 fluidLevel 不同（用 id 编码等级，存档/联机不用另加字段）
+  (function () {
+    for (var lv = 1; lv <= 7; lv++) BLOCKS[89 + lv] = { name: '水', top: 32, side: 32, bottom: 32, color: '#3f76e4', hard: Infinity, fluid: 'water', fluidLevel: lv };
+    for (var lv2 = 1; lv2 <= 4; lv2++) BLOCKS[96 + lv2] = { name: '岩浆', top: 33, side: 33, bottom: 33, color: '#d45a1c', hard: Infinity, fluid: 'lava', fluidLevel: lv2 };
+  })();
 
   // 非方块物品：和方块共用同一套背包 ID，既能堆起来，也能进合成表。
   // speed 是原版「对正确方块」的倍率：木 2 / 石 4 / 铁 6 / 钻石 8。
@@ -95,7 +107,13 @@
     29: { name: '木门',   icon: 'door',   kind: 'bed', place: 20 },
     58: { name: '火把',   icon: 'torch',  kind: 'mat',  place: 75 },
     // 起床战争商店：金苹果（钻石买的急救食物，满饥饿也能吃，吃完立刻回血）
-    64: { name: '金苹果', icon: 'gold_apple', kind: 'food', food: 6, sat: 9.6, eat: 1.2, heal: 10, golden: true }
+    64: { name: '金苹果', icon: 'gold_apple', kind: 'food', food: 6, sat: 9.6, eat: 1.2, heal: 10, golden: true },
+    // 桶（原版 3 铁锭 V 字）；空桶对着水源/岩浆源用 → 装满，对着方块用 → 倒出来变回空桶
+    65: { name: '铁桶',   icon: 'bucket', kind: 'mat' },
+    66: { name: '水桶',   icon: 'bucket_water', kind: 'mat' },
+    67: { name: '岩浆桶', icon: 'bucket_lava', kind: 'mat' },
+    // 箱子：像床/门一样是「方块类物品」，place 指向方块号 88
+    68: { name: '箱子', icon: 'chest', kind: 'bed', place: 88 }
   };
 
   // MC 原版武器/护甲。剑的 dmg 是「攻击伤害总值」（含徒手 1 点），剑攻速 1.6；
@@ -164,7 +182,7 @@
   // 否则床旁边的草方块朝向床的那面会被整块砍掉，床板以上露出空洞（看着像方块消失）。
   function 邻面挡住(id) {
     var d = BLOCKS[id];
-    return !!(d && !d.bed && !d.door && !d.torch);
+    return !!(d && !d.bed && !d.door && !d.torch && !d.fluid);
   }
 
   var SKINS = [
@@ -483,7 +501,43 @@
       })(25 + wi, 羊毛色[wi]);
     }
   }
+  // 新方块贴图（32 水 / 33 岩浆 / 34 箱子顶 / 35 箱子侧）：mc-blocks.png 里这几格是空的，
+  // 加载完原版图集后要把它们盖上去（见 loadMCAtlas 的 paintNewTiles 调用）
+  function paintNewTiles() {
+    // 32 水：蓝色底 + 斜向波纹
+    tilePixels(32, function (x, y) {
+      var n = hashf(x, y, 512) * 0.10;
+      var wave = Math.sin((x * 0.55 + y * 0.9)) * 0.07 + Math.sin((x * 0.9 - y * 0.5)) * 0.05;
+      return mul('#3f76e4', 0.9 + n + wave);
+    });
+    // 33 岩浆：橙红底 + 亮黄斑块
+    tilePixels(33, function (x, y) {
+      var n = hashf(x, y, 533) * 0.16;
+      var blob = hashf(x >> 1, y >> 1, 534);
+      return mul(blob > 0.74 ? '#ffb630' : (blob < 0.18 ? '#b43a12' : '#e2581a'), 0.86 + n);
+    });
+    // 34 箱子顶：木纹 + 深色包边
+    tilePixels(34, function (x, y) {
+      var n = hashf(x, y, 544) * 0.14;
+      if (x === 0 || y === 0 || x === 15 || y === 15) return mul('#5e3d1c', 0.9 + n);
+      if (y % 5 === 0) return mul('#8a5e2c', 0.85 + n);
+      return mul('#b07a3d', 0.88 + n);
+    });
+    // 35 箱子侧面：木纹 + 中间铁扣（上深下浅，和原版箱锁是一个意思）
+    tilePixels(35, function (x, y) {
+      var n = hashf(x, y, 545) * 0.14;
+      if (x === 0 || y === 0 || x === 15 || y === 15) return mul('#5e3d1c', 0.9 + n);
+      if (x >= 6 && x <= 9 && y >= 5 && y <= 10) {
+        if (y <= 6) return mul('#4a4a4a', 0.9 + n);
+        return mul('#d8d8d8', 0.82 + n);
+      }
+      if (y === 4) return mul('#6f4a22', 0.85 + n);
+      if (y % 5 === 0) return mul('#8a5e2c', 0.85 + n);
+      return mul('#b07a3d', 0.88 + n);
+    });
+  }
   paintAtlas();
+  paintNewTiles();
   // 原版贴图自带像素明暗，不再额外描暗边；edgeDarken 保留给没有真图时的降级路径
 
   var atlasTex = new THREE.CanvasTexture(atlasCanvas);
@@ -529,6 +583,7 @@
       if (kind === 'blocks') {
         actx.clearRect(0, 0, ATLAS, ATLAS);
         actx.drawImage(img, 0, 0);
+        paintNewTiles();          // 原版图集 32 格以后是空的，水/岩浆/箱子贴图盖上去
         atlasTex.needsUpdate = true;
         Object.keys(tileTexCache).forEach(function (k) { refreshTileTex(+k); });
       } else {
@@ -668,6 +723,14 @@
           }
           c.data[x + z * CH + y * CH * CH] = id;
         }
+        // 低于海平面（h < SEA）的洼地灌水成湖；洞穴最底部（y <= 6）灌岩浆
+        for (var wy = h + 1; wy <= SEA; wy++) c.data[x + z * CH + wy * CH * CH] = 86;
+        if (h < 6) {
+          for (var ly = 1; ly <= 6 && ly < h; ly++) {
+            var li2 = x + z * CH + ly * CH * CH;
+            if (c.data[li2] === 0) c.data[li2] = 87;
+          }
+        }
       }
     }
     genTrees(c);
@@ -735,6 +798,85 @@
     e.set(idx, id);
     saveDirty = true;
     if (!remote) netBlockChanged(x, y, z, id);
+    // 方块变动（挖/放/流体自己流）都要把周围的流体叫醒，下一拍重算流动
+    if (流体活动.size < 6000) 流体激活(x, y, z, 1);
+  }
+
+  /* ---------- 流体：水 / 岩浆的流动 ---------- */
+  // 方块 id 直接编码「源 / 流淌等级」：水 86=源，90..96=等级 1..7；岩浆 87=源，97..100=等级 1..4。
+  // 每 0.25 秒处理一次「活动格」（setBlock 改了谁，就把周围 3×3×3 记进来），岩浆每 4 拍才动一次（原版更黏）。
+  var 流体活动 = new Set();
+  var 流体计时 = 0, 流体拍 = 0;
+  function 是水(id) { return !!(BLOCKS[id] && BLOCKS[id].fluid === 'water'); }
+  function 是岩浆(id) { return !!(BLOCKS[id] && BLOCKS[id].fluid === 'lava'); }
+  function 是流体(id) { return !!(BLOCKS[id] && BLOCKS[id].fluid); }
+  function 同类流体(类, id) { return !!(BLOCKS[id] && BLOCKS[id].fluid === 类); }
+  function 流体id(类, 等级) { return 类 === 'water' ? (等级 === 0 ? 86 : 89 + 等级) : (等级 === 0 ? 87 : 96 + 等级); }
+  function 流体激活(x, y, z, r) {
+    r = r || 1;
+    for (var dx = -r; dx <= r; dx++) for (var dy = -r; dy <= r; dy++) for (var dz = -r; dz <= r; dz++) {
+      var yy = y + dy;
+      if (yy < 0 || yy >= WH) continue;
+      流体活动.add((x + dx) + ',' + yy + ',' + (z + dz));
+    }
+  }
+  var 六邻 = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+  var 四邻 = [[1,0],[-1,0],[0,1],[0,-1]];
+  function 流体更新格(x, y, z, id, 类) {
+    var 最高 = 类 === 'water' ? 7 : 4;
+    var 等级 = BLOCKS[id].fluidLevel || 0;
+    // ① 水碰岩浆 → 岩浆凝成圆石（原版：水浇岩浆）
+    for (var d = 0; d < 6; d++) {
+      var nx = x + 六邻[d][0], ny = y + 六邻[d][1], nz = z + 六邻[d][2];
+      var nb = getBlock(nx, ny, nz);
+      if (!是流体(nb) || BLOCKS[nb].fluid === 类) continue;
+      if (类 === 'lava') { setBlock(x, y, z, 9); return; }
+      setBlock(nx, ny, nz, 9);
+    }
+    // ② 非源方块重新算等级：上方同类＝下落水柱（等级 1），水平取「邻居等级 +1」的最小值
+    if (等级 > 0) {
+      var 新级 = 99;
+      if (同类流体(类, getBlock(x, y + 1, z))) 新级 = 1;
+      for (var k = 0; k < 4; k++) {
+        var hx = x + 四邻[k][0], hz = z + 四邻[k][1];
+        var hb = getBlock(hx, y, hz);
+        if (同类流体(类, hb)) 新级 = Math.min(新级, (BLOCKS[hb].fluidLevel || 0) + 1);
+      }
+      if (新级 > 最高) { setBlock(x, y, z, 0); return; }       // 没有新水源补给了 → 干涸
+      if (新级 !== 等级) { setBlock(x, y, z, 流体id(类, 新级)); 等级 = 新级; }
+    }
+    // ③ 往下流
+    var 下 = y > 0 ? getBlock(x, y - 1, z) : 1;
+    if (下 === 0) setBlock(x, y - 1, z, 流体id(类, 1));
+    // ④ 水平扩散：只有下方有支撑（实心或同类流体）才铺开，等级到顶就停
+    var 可扩 = 下 !== 0 && (!是流体(下) || BLOCKS[下].fluid === 类);
+    if (可扩 && 等级 < 最高) {
+      for (var m = 0; m < 4; m++) {
+        var ex = x + 四邻[m][0], ez = z + 四邻[m][1];
+        if (getBlock(ex, y, ez) !== 0) continue;
+        setBlock(ex, y, ez, 流体id(类, 等级 + 1));
+      }
+    }
+  }
+  function 流体步进(dt) {
+    if (!流体活动.size) return;
+    流体计时 += dt;
+    if (流体计时 < 0.25) return;
+    流体计时 = 0; 流体拍++;
+    var 跑岩浆 = (流体拍 % 4 === 0);
+    var 列 = Array.from(流体活动);
+    流体活动.clear();
+    var 处理 = 0;
+    for (var i = 0; i < 列.length && 处理 < 600; i++) {
+      var 串 = 列[i].split(',');
+      var x = +串[0], y = +串[1], z = +串[2];
+      var id = getBlock(x, y, z);
+      if (!是流体(id)) continue;
+      var 类 = BLOCKS[id].fluid;
+      if (类 === 'lava' && !跑岩浆) { 流体活动.add(列[i]); continue; }
+      处理++;
+      流体更新格(x, y, z, id, 类);
+    }
   }
 
   /* ===================== 3. 场景与渲染 ===================== */
@@ -763,6 +905,12 @@
   var dirLight = new THREE.DirectionalLight(0xffffff, 0.55);
   dirLight.position.set(0.6, 1, 0.35);
   scene.add(dirLight);
+
+  // 水/岩浆单独一层透明网格：不透明方块用 alphaTest 材质，流体用这层半透明材质（见 buildMesh 的 mesh2）
+  var fluidMat = new THREE.MeshBasicMaterial({
+    map: atlasTex, vertexColors: true, fog: true,
+    transparent: true, opacity: 0.78, depthWrite: false, side: THREE.DoubleSide
+  });
 
   var blockMat = new THREE.MeshBasicMaterial({
     map: atlasTex, vertexColors: true, fog: true,
@@ -968,7 +1116,7 @@
         var clear = true;
         for (y = WH - 1; y >= 0; y--) {
           idx = x + z * CH + y * CH * CH;
-          if (data[idx]) { clear = false; continue; }
+          if (data[idx] && !(BLOCKS[data[idx]] && BLOCKS[data[idx]].fluid)) { clear = false; continue; }
           if (clear) { sky[idx] = 15; queue.push(idx); }
         }
       }
@@ -987,7 +1135,7 @@
         var nx = cx + DX[d], ny = cy + DY[d], nz = cz + DZ[d];
         if (nx < 0 || nx >= CH || nz < 0 || nz >= CH || ny < 0 || ny >= WH) continue;
         var ni = nx + nz * CH + ny * CH * CH;
-        if (data[ni] || sky[ni] >= lv) continue;
+        if ((data[ni] && !(BLOCKS[data[ni]] && BLOCKS[data[ni]].fluid)) || sky[ni] >= lv) continue;
         sky[ni] = lv;
         queue.push(ni);
       }
@@ -999,13 +1147,14 @@
           idx = x + z * CH + y * CH * CH;
           if (!data[idx]) continue;
           var b = 0, ni2;
-          if (y + 1 < WH) { ni2 = idx + CH * CH; if (!data[ni2] && sky[ni2] > b) b = sky[ni2]; }
-          if (y > 0) { ni2 = idx - CH * CH; if (!data[ni2] && sky[ni2] > b) b = sky[ni2]; }
+          function 透光(i3) { return !data[i3] || !!(BLOCKS[data[i3]] && BLOCKS[data[i3]].fluid); }
+          if (y + 1 < WH) { ni2 = idx + CH * CH; if (透光(ni2) && sky[ni2] > b) b = sky[ni2]; }
+          if (y > 0) { ni2 = idx - CH * CH; if (透光(ni2) && sky[ni2] > b) b = sky[ni2]; }
           for (var d2 = 0; d2 < 6; d2++) {
             var ax = x + DX[d2], az = z + DZ[d2], ay = y + DY[d2];
             if (ax < 0 || ax >= CH || az < 0 || az >= CH || ay < 0 || ay >= WH) continue;
             ni2 = ax + az * CH + ay * CH * CH;
-            if (!data[ni2] && sky[ni2] > b) b = sky[ni2];
+            if (透光(ni2) && sky[ni2] > b) b = sky[ni2];
           }
           sky[idx] = b;
         }
@@ -1017,6 +1166,7 @@
   function buildMesh(c) {
     var data = c.data, ox = c.cx * CH, oz = c.cz * CH;
     var P = [], U = [], C = [];
+    var P2 = [], U2 = [], C2 = [];         // 流体（水/岩浆）走单独的透明网格
     var du = 1 / ATLAS_N;
     // 收集火把并烘焙到本区块的 lightMap，每个面 O(1) 查表。
     // 关键：要连相邻区块边缘 TORCH_R 格内的火把一起收集——火把光半径 6，
@@ -1075,6 +1225,39 @@
           }
           if (def.torch) {
             火把几何(x, y, z, id, ox, oz, data, tint, P, U, C);
+            continue;
+          }
+          if (def.fluid) {
+            // 流体：只画朝空气/不同流体的面；与水同类相邻的面不画（水里不会一片片叠面）
+            for (var f2 = 0; f2 < 6; f2++) {
+              var F2 = FACES[f2];
+              var nx2 = x + F2.d[0], ny2 = y + F2.d[1], nz2 = z + F2.d[2];
+              var nb2;
+              if (nx2 >= 0 && nx2 < CH && nz2 >= 0 && nz2 < CH && ny2 >= 0 && ny2 < WH) {
+                nb2 = data[nx2 + nz2 * CH + ny2 * CH * CH];
+              } else {
+                nb2 = getBlock(ox + nx2, ny2, oz + nz2);
+              }
+              if (nb2 && (邻面挡住(nb2) || (BLOCKS[nb2] && BLOCKS[nb2].fluid === def.fluid))) continue;
+              var tileF = F2.d[1] > 0 ? def.top : (F2.d[1] < 0 ? def.bottom : def.side);
+              var uf0 = (tileF % ATLAS_N) * du, vf0 = ((tileF / ATLAS_N) | 0) * du;
+              var uf1 = uf0 + du, vf1 = vf0 + du;
+              var fsky2 = skyMap[rowBase + x];
+              if (nx2 >= 0 && nx2 < CH && nz2 >= 0 && nz2 < CH && ny2 >= 0 && ny2 < WH) {
+                var nliF = nx2 + nz2 * CH + ny2 * CH * CH;
+                if (!data[nliF] || (BLOCKS[data[nliF]] && BLOCKS[data[nliF]].fluid)) fsky2 = skyMap[nliF];
+              }
+              var lightF = 0.14 + 0.86 * (fsky2 / 15);
+              if (def.fluid === 'lava') lightF = Math.max(lightF, 0.95);   // 岩浆自己发光
+              var shF = F2.s * tint * lightF;
+              for (var tf = 0; tf < 6; tf++) {
+                var kf = TRI[tf];
+                var vvF = F2.v[kf];
+                P2.push(x + vvF[0], y + vvF[1], z + vvF[2]);
+                U2.push(kf === 1 || kf === 2 ? uf1 : uf0, kf < 2 ? vf1 : vf0);
+                C2.push(shF, shF, shF);
+              }
+            }
             continue;
           }
           for (var f = 0; f < 6; f++) {
@@ -1145,6 +1328,25 @@
       scene.add(mesh);
       c.mesh = mesh;
     }
+    if (c.mesh2) {
+      scene.remove(c.mesh2);
+      c.mesh2.geometry.dispose();
+      c.mesh2 = null;
+    }
+    if (P2.length) {
+      var g2f = new THREE.BufferGeometry();
+      g2f.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3));
+      g2f.setAttribute('uv', new THREE.Float32BufferAttribute(U2, 2));
+      g2f.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3));
+      g2f.computeBoundingSphere();
+      var meshF = new THREE.Mesh(g2f, fluidMat);
+      meshF.position.set(ox, 0, oz);
+      meshF.matrixAutoUpdate = false;
+      meshF.updateMatrix();
+      meshF.renderOrder = 2;
+      scene.add(meshF);
+      c.mesh2 = meshF;
+    }
     // 调试用：保留本区块烘焙的火把光图，供 __mc.probeLight 验证跨区块光照连续性
     c.lightMap = lightMap;
     c.dirty = false;
@@ -1155,6 +1357,11 @@
       scene.remove(c.mesh);
       c.mesh.geometry.dispose();
       c.mesh = null;
+    }
+    if (c.mesh2) {
+      scene.remove(c.mesh2);
+      c.mesh2.geometry.dispose();
+      c.mesh2 = null;
     }
   }
 
@@ -1455,8 +1662,8 @@
       for (var z = z0; z <= z1; z++) {
         for (var x = x0; x <= x1; x++) {
           var b = getBlock(x, y, z);
-          // 打开的门不挡路；火把原版是非固体方块，也不该挡路或托住玩家
-          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch))) return true;
+          // 打开的门不挡路；火把、水、岩浆原版都是非固体方块，也不该挡路或托住玩家
+          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch || BLOCKS[b].fluid))) return true;
         }
       }
     }
@@ -1659,6 +1866,29 @@
     if (kind === 'leather') {
       g.fillStyle = '#9a6b3f'; g.fillRect(9, 11, 30, 27);
       g.fillStyle = '#7d532b'; g.fillRect(9, 11, 30, 4); g.fillRect(9, 34, 30, 4); return;
+    }
+    if (kind === 'bucket' || kind === 'bucket_water' || kind === 'bucket_lava') {
+      // 铁桶：梯形桶身 + 上沿 + 提手弧；水桶/岩浆桶往桶口倒颜色
+      g.fillStyle = '#b9b9b9';
+      g.beginPath(); g.moveTo(11, 17); g.lineTo(37, 17); g.lineTo(33, 41); g.lineTo(15, 41); g.closePath(); g.fill();
+      g.fillStyle = '#8f8f8f'; g.fillRect(11, 17, 26, 4);
+      if (kind !== 'bucket') {
+        g.fillStyle = kind === 'bucket_water' ? '#3f76e4' : '#e2581a';
+        g.beginPath(); g.moveTo(13, 18); g.lineTo(35, 18); g.lineTo(32, 25); g.lineTo(16, 25); g.closePath(); g.fill();
+      }
+      g.strokeStyle = '#d7d7d7'; g.lineWidth = 3;
+      g.beginPath(); g.arc(24, 17, 12, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+      return;
+    }
+    if (kind === 'chest') {
+      // 箱子图标：木盖 + 中缝 + 铁扣（配色和方块贴图一致）
+      g.fillStyle = '#8a5e2c'; g.fillRect(7, 11, 34, 26);
+      g.fillStyle = '#b07a3d'; g.fillRect(7, 11, 34, 13);
+      g.fillStyle = '#5e3d1c'; g.fillRect(7, 24, 34, 3);
+      g.fillStyle = '#d8d8d8'; g.fillRect(21, 20, 7, 11);
+      g.fillStyle = '#4a4a4a'; g.fillRect(22, 22, 5, 4);
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(7, 37, 34, 2);
+      return;
     }
     g.fillStyle = '#bbb'; g.fillRect(12, 12, 24, 24);
   }
@@ -2069,7 +2299,7 @@
   }
 
   /* ===================== 6. 交互：射线 / 挖掘 / 放置 ===================== */
-  function raycast(origin, dir, maxD) {
+  function raycast(origin, dir, maxD, includeFluid) {
     var x = Math.floor(origin.x), y = Math.floor(origin.y), z = Math.floor(origin.z);
     var stepX = dir.x > 0 ? 1 : -1, stepY = dir.y > 0 ? 1 : -1, stepZ = dir.z > 0 ? 1 : -1;
     var tDeltaX = dir.x === 0 ? Infinity : Math.abs(1 / dir.x);
@@ -2081,7 +2311,10 @@
     var face = [0, 0, 0], t = 0, guard = 0;
     while (t <= maxD && guard++ < 128) {
       var b = getBlock(x, y, z);
-      if (b) return { x: x, y: y, z: z, nx: face[0], ny: face[1], nz: face[2], dist: t, id: b };
+      // 默认穿透水/岩浆（不能挖、也不能对着水放方块）；空桶装水时传 includeFluid=true
+      if (b && (includeFluid || !(BLOCKS[b] && BLOCKS[b].fluid))) {
+        return { x: x, y: y, z: z, nx: face[0], ny: face[1], nz: face[2], dist: t, id: b };
+      }
       if (tMaxX < tMaxY && tMaxX < tMaxZ) {
         x += stepX; t = tMaxX; tMaxX += tDeltaX; face = [-stepX, 0, 0];
       } else if (tMaxY < tMaxZ) {
@@ -2303,6 +2536,7 @@
         var dOther = 门另一半(hit.x, hit.y, hit.z);
         if (dOther) setBlock(hit.x, hit.y + dOther, hit.z, 0);
       }
+      if (hit.id === 88) 掉落箱子内容(hit.x, hit.y, hit.z);
       setBlock(hit.x, hit.y, hit.z, 0);
       spawnParticles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, def ? def.color : '#888888', 9);
       var drop = (def && def.drop) || hit.id;
@@ -2518,6 +2752,102 @@
 
   var placeCooldown = 0;
   var PLACE_COOLDOWN = 0.2;    // 原版按住右键约 4 tick 放一个（0.2 秒）
+  /* ---------- 铁桶：空桶舀水/岩浆，装满后对着方块倒出来 ---------- */
+  var 桶锁 = false;
+  function 用桶(slot) {
+    if (slot.id === 65) {
+      // 空桶：对着水源 / 岩浆源舀（流动的水舀不起来）
+      var fh = raycast(aimOrigin(), aimDir(), 5.5, true);
+      if (!fh || !是流体(fh.id)) { showTip('对着水源或岩浆源用桶（流动的水舀不起来）'); return false; }
+      if ((BLOCKS[fh.id].fluidLevel || 0) !== 0) { showTip('流动的水舀不起来，找水源'); return false; }
+      var 装成 = BLOCKS[fh.id].fluid === 'water' ? 66 : 67;
+      setBlock(fh.x, fh.y, fh.z, 0);
+      if (slot.n > 1) { slot.n--; addItem(装成, 1); } else { slot.id = 装成; slot.n = 1; }
+      桶锁 = true;
+      placeCooldown = PLACE_COOLDOWN;
+      renderHotbar(); saveDirty = true;
+      sfx(300, 0.12, 'sine', 0.08);
+      showTip(装成 === 66 ? '装满了一桶水' : '装满了一桶岩浆');
+      swing();
+      return true;
+    }
+    // 水桶 / 岩浆桶：倒出来（和放方块一样按准星命中面，没有就按站位落点）
+    var hit = currentHit();
+    var bp = 桥接落点();
+    var tx, ty, tz;
+    var 用站位 = !!bp && (!hit || (hit.ny > 0 && hit.y <= Math.floor(P.pos.y + 0.02)));
+    if (用站位) { tx = bp.x; ty = bp.y; tz = bp.z; }
+    else if (hit) { tx = hit.x + hit.nx; ty = hit.y + hit.ny; tz = hit.z + hit.nz; }
+    else return false;
+    if (ty < 1 || ty >= WH) return false;
+    var 原块 = getBlock(tx, ty, tz);
+    if (原块 && !(BLOCKS[原块] && BLOCKS[原块].fluid)) return false;
+    setBlock(tx, ty, tz, slot.id === 66 ? 86 : 87);
+    if (slot.n > 1) { slot.n--; addItem(65, 1); } else { slot.id = 65; slot.n = 1; }   // 倒空 → 变回铁桶
+    桶锁 = true;
+    placeCooldown = PLACE_COOLDOWN;
+    renderHotbar(); saveDirty = true;
+    sfx(420, 0.15, 'sine', 0.08);
+    showTip('倒空了，桶还能再用');
+    swing();
+    return true;
+  }
+
+  /* ---------- 箱子：27 格存储（键 "x,y,z" → 27 个格子） ---------- */
+  var 箱子 = new Map();
+  var 开着的箱子 = null;      // {x,y,z}
+  function 箱子键(x, y, z) { return x + ',' + y + ',' + z; }
+  function 箱子数据(x, y, z, 建) {
+    var k = 箱子键(x, y, z);
+    var a = 箱子.get(k);
+    if (!a && 建) { a = new Array(27); for (var i = 0; i < 27; i++) a[i] = null; 箱子.set(k, a); }
+    return a || null;
+  }
+  function 打开箱子(x, y, z) {
+    显示面板('chestPanel');
+    开着的箱子 = { x: x, y: y, z: z };
+    箱子数据(x, y, z, true);
+    renderChest();
+    sfx(500, 0.08, 'triangle', 0.06);
+  }
+  function 掉落箱子内容(x, y, z) {
+    var k = 箱子键(x, y, z);
+    var a = 箱子.get(k);
+    if (!a) return;
+    箱子.delete(k);
+    for (var i = 0; i < a.length; i++) if (a[i]) dropLoot(a[i].id, a[i].n, x + 0.5, y + 0.4, z + 0.5);
+  }
+  // 容器（箱子格或玩家背包格）左键：拿起 / 放下 / 同类合并 / 交换
+  function 容器点(arr, i) {
+    if (!arr) return;
+    var it = arr[i];
+    if (!heldItem) { if (!it) return; heldItem = it; arr[i] = null; }
+    else if (!it) { arr[i] = heldItem; heldItem = null; }
+    else if (it.id === heldItem.id && it.n < STACK_MAX) {
+      var d = Math.min(STACK_MAX - it.n, heldItem.n);
+      it.n += d; heldItem.n -= d;
+      if (heldItem.n <= 0) heldItem = null;
+    } else { arr[i] = heldItem; heldItem = it; }
+    showHeld(); saveDirty = true;
+    renderChest(); renderHotbar();
+    if (!bagEl.classList.contains('hide')) renderBag();
+  }
+  function renderChest() {
+    var el = document.getElementById('chestGrid');
+    if (!el || !开着的箱子) return;
+    var arr = 箱子数据(开着的箱子.x, 开着的箱子.y, 开着的箱子.z, true);
+    var h = '';
+    for (var i = 0; i < 27; i++) {
+      var it = arr[i];
+      h += '<div class="bslot"' + (it ? ' title="' + itemName(it.id) + ' ×' + it.n + '"' : '') +
+        ' data-ci="' + i + '">' + (it ? '<img src="' + iconURL(it.id) + '"><b>' + (it.n > 1 ? it.n : '') + '</b>' : '') + '</div>';
+    }
+    el.innerHTML = h;
+    var g1 = document.getElementById('chestBagGrid'), g2 = document.getElementById('chestBagHot');
+    if (g1) { var h2 = ''; for (var j = HOTBAR_SIZE; j < INV_SIZE; j++) h2 += bagSlotHTML(inv[j], j, false); g1.innerHTML = h2; }
+    if (g2) { var h3 = ''; for (var k = 0; k < HOTBAR_SIZE; k++) h3 += bagSlotHTML(inv[k], k, true); g2.innerHTML = h3; }
+  }
+
   function placeBlock() {
     if (placeCooldown > 0) return false;
     // 先看准星是不是指着床：是就睡觉，不看手上拿的是什么
@@ -2544,6 +2874,12 @@
       placeCooldown = PLACE_COOLDOWN;
       return true;
     }
+    // 对着箱子按使用键：打开 27 格存储（不管手上拿的是什么）
+    if (wbHit && wbHit.id === 88) {
+      打开箱子(wbHit.x, wbHit.y, wbHit.z);
+      placeCooldown = PLACE_COOLDOWN;
+      return true;
+    }
     var slot = inv[hotbarIndex];
     if (!slot || slot.n <= 0) { showTip('快捷栏这一格是空的'); return false; }
     // 食物不在这里吃：按住放置键由 updateEating 走 1.6 秒进食
@@ -2554,6 +2890,8 @@
       }
       return false;
     }
+    // 铁桶 / 水桶 / 岩浆桶：单独走一套（舀 / 倒），不参与普通放置
+    if (slot.id === 65 || slot.id === 66 || slot.id === 67) return 用桶(slot);
     // 物品号和方块号是两套：床是物品 27、方块 16，这里要换成方块号再放
     var 放哪个 = slot.id;
     if (ITEMS[slot.id] && ITEMS[slot.id].place) 放哪个 = ITEMS[slot.id].place;
@@ -2575,7 +2913,8 @@
       return false;
     }
     if (ty < 0 || ty >= WH) return false;
-    if (getBlock(tx, ty, tz)) return false;
+    var 原块 = getBlock(tx, ty, tz);
+    if (原块 && !(BLOCKS[原块] && BLOCKS[原块].fluid)) return false;   // 水/岩浆可以替换，其它方块不行
     // 不能卡在自己身体里
     var px = P.pos.x, py = P.pos.y, pz = P.pos.z;
     function 挡自己(x, y, z) {
@@ -2643,8 +2982,10 @@
   }
 
   // 按住放置键连放：按一下放一个，按住每 0.2 秒放一个
+  // （桶不连发：用一次要松开再按，不然刚舀起来的水立刻又倒回去）
   function updatePlacing(dt) {
-    if (!input.use) return;
+    if (!input.use) { 桶锁 = false; return; }
+    if (桶锁) return;
     placeBlock();
   }
 
@@ -3353,6 +3694,7 @@
           var bdx = bx + 0.5 - cx, bdy = by + 0.5 - cy, bdz = bz + 0.5 - cz;
           var bd = Math.sqrt(bdx * bdx + bdy * bdy + bdz * bdz);
           if (bd > 方块半径 * (0.55 + Math.random() * 0.45)) continue;
+          if (id === 88) 掉落箱子内容(bx, by, bz);
           setBlock(bx, by, bz, 0);
           if (Math.random() < 0.12) spawnParticles(bx + 0.5, by + 0.5, bz + 0.5, def.color || '#888888', 1);
         }
@@ -3783,6 +4125,7 @@
   var MAX_HP = 20, MAX_FOOD = 20;
   var hp = MAX_HP, food = MAX_FOOD, saturation = MAX_FOOD;
   var hurtTimer = 0, regenTimer = 0, starveTimer = 0, foodTimer = 0, sprintFoodTimer = 0;
+  var 岩浆伤计时 = 0;
   var lastHurt = 0;          // 上次受伤的原始伤害（受击后伤害免疫「差值」机制用）
   var 重生保护中 = false;    // respawn() 设的 1.2s 重生保护：整段无视伤害（旧行为）
   var dead = false;
@@ -4154,6 +4497,12 @@
       starveTimer += dt;
       if (starveTimer > STARVE_PERIOD) { starveTimer = 0; damagePlayer(1); }
     } else starveTimer = 0;
+
+    // 岩浆灼伤：原版泡在岩浆里每 0.5 秒 4 点（走 damagePlayer，护甲/受击免疫都会生效）
+    if (P.inLava) {
+      岩浆伤计时 += dt;
+      if (岩浆伤计时 >= 0.5) { 岩浆伤计时 = 0; damagePlayer(4); }
+    } else 岩浆伤计时 = 0;
   }
 
   /* ===================== 11. 玩家更新 ===================== */
@@ -4251,6 +4600,12 @@
   function updatePlayer(dt) {
     if (dead) return;
     var sneaking = input.sneak && !P.fly;
+    // 在水里/岩浆里：脚和头任一泡在里面就算（给暴击判定、游泳物理、岩浆灼伤共用）
+    var 脚块 = getBlock(Math.floor(P.pos.x), Math.floor(P.pos.y + 0.1), Math.floor(P.pos.z));
+    var 头块 = getBlock(Math.floor(P.pos.x), Math.floor(P.pos.y + 1.5), Math.floor(P.pos.z));
+    P.inWater = 是水(脚块) || 是水(头块);
+    P.inLava = 是岩浆(脚块) || 是岩浆(头块);
+    if (P.inWater) sprinting = false;   // 水里疾跑不起来（原版要游泳）
     var mx = input.mx, mz = input.mz;
     var stickLen = Math.hypot(mx, mz);
     var len = stickLen;
@@ -4270,6 +4625,8 @@
 
     var speed = P.fly ? FLY_SPEED
       : (sneaking ? SNEAK_SPEED : (sprinting ? SPRINT_SPEED : WALK_SPEED));
+    if (P.inWater) speed *= 0.55;    // 水里的水平速度（原版游泳 ≈ 走路的一半多）
+    if (P.inLava) speed *= 0.32;     // 岩浆更黏
 
     var wantX, wantY = 0, wantZ;
     if (P.fly) {
@@ -4321,8 +4678,19 @@
       moveAxisX(dx);
       moveAxisZ(dz);
 
-      P.vel.y -= GRAV * dt;
-      if (P.vel.y < -42) P.vel.y = -42;
+      if (P.inWater) {
+        // 水里：重力大幅减弱 + 终端速度很低（掉水里不摔死）；按跳跃键往上游泳
+        P.vel.y -= GRAV * 0.22 * dt;
+        if (P.vel.y < -5) P.vel.y = -5;
+        if (input.jump) P.vel.y = Math.min(4.2, P.vel.y + 30 * dt);
+      } else if (P.inLava) {
+        P.vel.y -= GRAV * 0.3 * dt;
+        if (P.vel.y < -3) P.vel.y = -3;
+        if (input.jump) P.vel.y = Math.min(2.2, P.vel.y + 20 * dt);
+      } else {
+        P.vel.y -= GRAV * dt;
+        if (P.vel.y < -42) P.vel.y = -42;
+      }
       // 空中不能跳：原版只有落地（onGround）才能起跳，所以这里必须先判 onGround。
       // 潜行时也禁跳：一旦跳起来防坠保护就失效，会直接踩空掉下去
       if (input.jump && P.onGround && !sneaking && !jumpLatched) {
@@ -4339,7 +4707,7 @@
           if (jumpStarted) fall -= jumpArc;
           // 取 0.4 格的容差：起跳那一帧的积分误差算不进弧高里，
           // 不加容差时「原地跳一下」会被判成摔了半格
-          var dmg = fallDamage(fall + 0.4);
+          var dmg = P.inWater ? 0 : fallDamage(fall + 0.4);   // 原版：掉水里不摔伤
           if (dmg > 0) damagePlayer(dmg);
           fallStartY = null;
         }
@@ -4355,7 +4723,7 @@
             P.onGround = true;
             P.vel.y = 0;
             // 吸附落地也走一次摔落结算（正常不会发生，兜底以防 onGround 闪断漏掉落点）
-            if (fallStartY !== null) { var fd = fallDamage(fallStartY - P.pos.y); if (fd > 0) damagePlayer(fd); fallStartY = null; }
+            if (fallStartY !== null) { var fd = P.inWater ? 0 : fallDamage(fallStartY - P.pos.y); if (fd > 0) damagePlayer(fd); fallStartY = null; }
             jumpStarted = false;
           } else {
             P.onGround = false;
@@ -4805,7 +5173,9 @@
     { out: [29, 1], need: [[7, 6]],                    desc: '木门：两格高，右键开合，开门后可以穿过' },
     // 铁是没有斧子的补偿：原版原木 3 秒、石头 7.5 秒，徒手差距太大。
     // 加一把铁斧后，木头只吃斧子倍率、石头吃镐子倍率，两条工具线不重叠加成。
-    { out: [28, 1], need: [[22, 3], [16, 2]],          desc: '铁斧：砍原木 1 秒，比徒手 3 秒快 3 倍' }
+    { out: [28, 1], need: [[22, 3], [16, 2]],          desc: '铁斧：砍原木 1 秒，比徒手 3 秒快 3 倍' },
+    { out: [65, 1], need: [[22, 3]],                   desc: '铁桶：3 铁锭。对着水源/岩浆源用 ← 装满，对着方块用 ← 倒出来' },
+    { out: [68, 1], need: [[7, 8]],                    desc: '箱子：8 块木板。放下后对着它按使用键打开存东西' }
   ];
 
   // 起床战争禁用工作台合成：原版 BW 不给玩家凭木板造工作台，
@@ -4873,7 +5243,9 @@
     // 完全撞车，gridRecipe 按顺序匹配、工作台在前，导致摆 2×2 木板永远只出工作台、
     // 门根本合不出来。改成 3 行既符合原版，也和工作台形状区分开；2×2 网格放不下
     // 3 行，正好对应原版「门必须在工作台合成」。
-    { out: [29, 1], shape: ['XX', 'XX', 'XX'], key: { X: 7 }, desc: '木门：6 块木板，工作台合成' }
+    { out: [29, 1], shape: ['XX', 'XX', 'XX'], key: { X: 7 }, desc: '木门：6 块木板，工作台合成' },
+    { out: [65, 1], shape: ['X X', ' X '], key: { X: 22 }, desc: '铁桶：3 铁锭摆 V 字' },
+    { out: [68, 1], shape: ['XXX', 'X X', 'XXX'], key: { X: 7 }, desc: '箱子：8 块木板围一圈' }
   ];
   // 背包里的合成是 2×2，工作台才是 3×3，两边各自保存摆法
   // MC 原版武器/护甲配方：剑是「刃刃柄」，斧是 2×2 加柄，护甲按原版剪裁。
@@ -5232,6 +5604,30 @@
   });
   document.getElementById('bagClose').addEventListener('click', function () { closeBag(); 重置视角提示(); });
   SLOT_BOXES.forEach(function (box) { box.addEventListener('pointerup', bagTap); });
+
+  // 箱子面板：箱子格 data-ci、背包格 data-i，左键拿起 / 放下 / 同类合并 / 交换
+  (function () {
+    var cg = document.getElementById('chestGrid');
+    if (cg) cg.addEventListener('click', function (e) {
+      if (!开着的箱子) return;
+      var b = e.target;
+      while (b && b !== cg && !(b.getAttribute && b.getAttribute('data-ci') !== null)) b = b.parentNode;
+      if (b && b.getAttribute && b.getAttribute('data-ci') !== null) {
+        容器点(箱子数据(开着的箱子.x, 开着的箱子.y, 开着的箱子.z, true), +b.getAttribute('data-ci'));
+      }
+    });
+    ['chestBagGrid', 'chestBagHot'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('click', function (e) {
+        var b = e.target;
+        while (b && b !== el && !(b.getAttribute && b.getAttribute('data-i') !== null)) b = b.parentNode;
+        if (b && b.getAttribute && b.getAttribute('data-i') !== null) 容器点(inv, +b.getAttribute('data-i'));
+      });
+    });
+    var ccl = document.getElementById('chestClose');
+    if (ccl) ccl.addEventListener('click', function () { 关闭面板(); });
+  })();
   // 护甲槽：点一下穿/脱（拖过去也能穿，见 bindArmorDrag）
   var armorRowEl = document.getElementById('armorRow');
   if (armorRowEl) armorRowEl.addEventListener('pointerup', function (e) {
@@ -5357,12 +5753,14 @@
     input.mine = false; input.jump = false; input.sneak = false; input.run = false;
     input.mx = 0; input.mz = 0;
   }
+  var ALL_PANELS = ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach', 'chestPanel'];
   function 显示面板(id) {
     停止操作();
     input.use = false;
     释放鼠标锁定();                 // 面板要能点：先把光标还给键鼠玩家
     if (id !== 'bag') closeBag();   // 离开背包：手上拿着的东西先放回去
-    ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'].forEach(function (k) {
+    if (id !== 'chestPanel') 开着的箱子 = null;
+    ALL_PANELS.forEach(function (k) {
       var el = document.getElementById(k);
       if (el) el.classList.toggle('hide', k !== id);
     });
@@ -5371,7 +5769,8 @@
   }
   function 关闭面板() {
     if (heldItem) stashHeld();   // 在工作台里拿着的材料先放回背包，别凭空消失
-    ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'].forEach(function (k) {
+    开着的箱子 = null;
+    ALL_PANELS.forEach(function (k) {
       var el = document.getElementById(k);
       if (el) el.classList.add('hide');
     });
@@ -5380,7 +5779,7 @@
   }
 
   // 点遮罩空白处、按 Esc 都能退出面板，和常见游戏一致
-  ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach'].forEach(function (k) {
+  ['bag', 'menu', 'craft', 'skin', 'worldPanel', 'ach', 'chestPanel'].forEach(function (k) {
     var el = document.getElementById(k);
     if (el) el.addEventListener('click', function (e) { if (e.target === el) 关闭面板(); });
   });
@@ -5959,6 +6358,25 @@
     return true;
   }
 
+  function 序列化箱子() {
+    var arr = [];
+    箱子.forEach(function (slots, k) {
+      var any = false, s = [];
+      for (var i = 0; i < 27; i++) { if (slots[i]) any = true; s.push(slots[i] ? [slots[i].id, slots[i].n] : 0); }
+      if (any) arr.push([k, s]);
+    });
+    return arr;
+  }
+  function 载入箱子(arr) {
+    箱子.clear();
+    if (!arr) return;
+    for (var i = 0; i < arr.length; i++) {
+      var s = arr[i][1], slots = new Array(27);
+      for (var j = 0; j < 27; j++) slots[j] = (s[j] && s[j][0]) ? { id: s[j][0], n: s[j][1] } : null;
+      箱子.set(arr[i][0], slots);
+    }
+  }
+
   function saveGame() {
     // 官方共享世界：已验证账号的背包走服务器，别倒进自己的存档槽；
     // 游客没账号，回退到本地存档，不然一刷新就没了
@@ -5992,7 +6410,8 @@
         armorDur: { head: armorDur.head, chest: armorDur.chest, legs: armorDur.legs, feet: armorDur.feet },
         bedSpawn: bedSpawn,
         tod: Math.round(tod * 10000) / 10000,
-        ach: achGot
+        ach: achGot,
+        chests: 序列化箱子()
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(obj));
       // 同步写入当前槽位并记元信息
@@ -6062,6 +6481,7 @@
         for (var i = 0; i < pair[1].length; i += 2) m.set(pair[1][i], pair[1][i + 1]);
         edits.set(pair[0], m);
       });
+      载入箱子(obj.chests);
       return obj;
     } catch (e) { return null; }
   }
@@ -6077,6 +6497,7 @@
       }
     } catch (e) { }
     edits.clear();
+    箱子.clear();
     chunks.forEach(function (c) { disposeChunk(c); });
     chunks.clear();
     mobs.forEach(function (m) { scene.remove(m.obj); });
@@ -7590,6 +8011,7 @@
     }
     updateLoots(dt);
     updateParticles(dt);
+    if (input.started) 流体步进(dt);   // 水/岩浆流动
     bwTick(dt);   // 起床战争：资源点收集
     // 昼夜：死亡时时间也继续走，重生后不会停在原地
     // 起床战争是固定白天的竞技场，不跑昼夜（进入时 bwEnter 已把 tod 设成正午并 applyTime）

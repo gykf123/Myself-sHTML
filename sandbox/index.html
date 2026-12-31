@@ -750,6 +750,19 @@
   </div>
 </div>
 
+<!-- 箱子：对着箱子按使用键打开，27 格存储 + 你的背包（和背包面板同一套格子样式） -->
+<div class="overlay hide" id="chestPanel">
+  <div class="bag-panel">
+    <div class="bag-title">箱子<span>点一下拿起 · 再点放下 / 交换 · 关闭时手上的东西自动收回背包</span></div>
+    <div class="bag-grid" id="chestGrid"></div>
+    <div class="bag-sub">背包 · 存储格</div>
+    <div class="bag-grid" id="chestBagGrid"></div>
+    <div class="bag-sub">快捷栏</div>
+    <div class="bag-hot" id="chestBagHot"></div>
+    <button class="bag-close" id="chestClose">关 闭</button>
+  </div>
+</div>
+
 <!-- 起床战争商店：B 键 / 顶栏图标打开，商品由 game.js 的 BW_SHOP 动态渲染 -->
 <div class="overlay hide" id="bwShop">
   <div class="bw-panel">
@@ -973,7 +986,7 @@
 <script src="/auth-ticket.js?v=20261107"></script>
 <script src="three.min.js"></script>
 <script src="mob-tex.js?v=20261231a"></script>
-<script src="game.js?v=20261231a"></script>
+<script src="game.js?v=20261231b"></script>
 <script src="sandbox-gate.js?v=20261227a"></script>
 <script>
 /* 联机面板：独立绑定，不依赖游戏初始化。

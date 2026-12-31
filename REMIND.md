@@ -954,3 +954,19 @@
 - **验收**（Playwright xvfb+SwiftShader）：6 种怪近景截图贴图全部像原版（苦力怕脸、僵尸黑眼窝、骷髅弓、蜘蛛 8 红眼、史莱姆绿面）；`mobModel` 六种 minY 全 0；`test_fuse.py` 引信 1.5s 采样（1.24→0.21→爆）；`test_creeper3.py` 2.95 格 20→2.7（-17.3，公式 17.11）、击退水平 ~10.26、近身 2.5 格 20→0 死亡、1.5 格处僵尸被炸死；`test_creeper2.py` 平台方块 49→34、跑出 8 格后 `mobs=1` 不爆；`verify_mobs_final.py` / `verify_bw4.py` / `test_plock.py` / `test_combat.py` / `test_cd.py` 全过，无 JS 错；`node --check` 通过。
 - **版本**：`index.html`：`mob-tex.js?v=20261231a` + `game.js?v=20261231a`。
 - **公告仍未发**：本环境无 Supabase 管理员凭据（`/root/.supabase/` 只有 agent-gh.env，无 pat.env），需凭据恢复后补发。
+
+### 2026-12-31 补记（箱子 + 水/岩浆 从零实现）
+- **需求**：箱子、水、岩浆之前完全没实现。
+- **方块/物品 id**：水 86 源、90..96 = 流动 1..7 级；岩浆 87 源、97..100 = 流动 1..4 级；箱子 88；物品 65 铁桶、66 水桶、67 岩浆桶、68 箱子。BLOCKS 加 `fluid:'water'|'lava'` + `fluidLevel`（id 直接编码等级，存档/联机不用另存字段）；`hard: Infinity`。贴图 tile 32 水 / 33 岩浆 / 34 箱子顶 / 35 箱子侧 → `paintNewTiles()`；`mc-blocks.png` 32 格以后是空的，所以 `loadMCAtlas` 画完原版图集后要再调一次 `paintNewTiles()`。
+- **渲染**：新增 `fluidMat`（transparent 0.78、depthWrite:false、DoubleSide）；`buildMesh` 收集第二组 P2/U2/C2 → `c.mesh2`（`disposeChunk` 也清）；流体面剔除 = 同类流体不画、被实心(邻面挡住)不画；亮度走天空光+（岩浆至少 0.95 自发光）。**不透明方块和流体分两个 mesh，不能混在 blockMat（alphaTest）里**。
+- **碰撞/光/射线**：`邻面挡住` 与 `boxCollides` 排除 fluid（玩家/怪能进水里）；`buildSkyLight` 把流体当透光（能穿水见光）；`raycast(origin,dir,maxD,includeFluid)` 默认穿水（挖不到、也放不到水上），空桶舀水传 true；`placeBlock` 允许把方块放进水里（替换流体）。
+- **玩家水中**：`updatePlayer` 开头按脚 y+0.1 / 头 y+1.5 检测 → `P.inWater` / `P.inLava`（`可暴击()` 早已引用 P.inWater，之前 undefined）；水：速度×0.55、重力×0.22、终速 −5、按跳上浮（+30dt 上限 4.2）、落水免摔伤、禁疾跑；岩浆：×0.32、重力×0.3、终速 −3、上浮 2.2；`updateVitals` 里岩浆每 0.5s `damagePlayer(4)`（`岩浆伤计时`）。
+- **流体流动**（`setBlock` 末尾 `流体激活(x,y,z,1)` 记 27 格 → `frame()` 里 `if (input.started) 流体步进(dt)`）：每 0.25s 一拍（`流体拍`），岩浆每 4 拍才动（更黏）；`流体更新格`：①水碰岩浆 → 岩浆变圆石 9（岩浆侧直接 return）②非源重算等级（上方同类=1、水平=min(邻+1)），>最高(水7/岩浆4) → 清成 0 干涸 ③向下流 level1 ④下方有支撑（实心或同类）才向四邻铺 level+1。上限 600 格/拍、Set 6000。实测水源铺到 ±7 停、岩浆 1.2s 走 1 格 4.2s 到 4 级停。
+- **自然生成**：`genChunk` 里 h<SEA(9) 的洼地从 h+1 灌水到 SEA 成湖（h<6 的洞穴最底 y≤6 灌 87）。240×240 扫描 470 列有水；出生点半径 26 内 h≥13 不受影响。
+- **铁桶**（`用桶(slot)`，placeBlock 里 65/66/67 走它）：空桶 `raycast(...,5.5,true)` 找**源**（fluidLevel 0）→ 水 66 / 岩浆 67，源方块清 0；水桶/岩浆桶按准星命中面 / 站位落点倒 86/87 后变回 65；`桶锁` 防按住右键"舀完立刻倒回去"（updatePlacing 里松手才解锁）；多桶用 n-- + addItem。
+- **箱子**：BLOCKS[88]（hard 2 斧，drop 68）；合成 8 木板围一圈 `['XXX','X X','XXX']`、桶 `['X X',' X ']` 3 铁锭（GRID_RECIPES + RECIPES 都加）；`箱子` Map `"x,y,z"` → Array(27)；右键（placeBlock 开头 wbHit.id===88）→ `打开箱子` → `显示面板('chestPanel')`；index.html 新增 `#chestPanel` overlay（27 箱格 `#chestGrid` + 背包 `#chestBagGrid/#chestBagHot`，复用 `.bslot/.bag-grid` 样式）；`容器点(arr,i)` 左键拿起/放下/同类合并/交换（复用 heldItem/showHeld）；`掉落箱子内容(x,y,z)` 在挖掉(doMine)和炸掉(苦力怕爆炸)时把内容 dropLoot；存档 `chests: 序列化箱子()`（只存非空）→ `loadGame` `载入箱子(obj.chests)`；`resetWorld` 清空；`显示面板/关闭面板/遮罩/Esc` 的名单抽成 `ALL_PANELS` 并加 chestPanel；`显示面板` 离开 chestPanel 时清 `开着的箱子`。
+- **图标**：`drawItemIcon` 新增 bucket / bucket_water / bucket_lava / chest 四项手绘。
+- **验收**（Playwright xvfb+SwiftShader）：水 86 → 两方向扩散 90..96 到 ±7 停；水浇岩浆（dx-4 岩浆）→ 变 9 圆石；水中 inWater true、下沉 vy −2.5、按跳 vy 4.2 上浮、落水不摔；岩浆 hp 20→16→13（0.5s 一跳 −4）；桶：65 舀水 → 66「水桶」→ 倒回 86 → 65；箱子：68 放置 → 88 方块 → 右键开 27+27+9 格 → 点快捷栏第 0 格拉到箱子 0 格（inv0 空、chest0 有 16 木板）→ Esc 关 → localStorage `chests: [["8,19,10", [[5,16],…]]]` → 刷新读档再开箱子仍是「苹果 ×3」；自然湖 470 列。回归：verify_bw4 / test_plock / test_combat / test_cd / test_creeper3 全过，无 JS 错；`node --check game.js` 通过。
+- **没做的（原版有，属后续可补）**：水下憋气/溺水、着火燃烧、水面比整格矮半格、流体流动方向贴图、箱子联机同步（单人存档/世界编辑会同步但箱子内容没走网络）、漏斗等。
+- **版本**：`index.html`：`game.js?v=20261231b`。
+- **公告仍未发**：本环境无 Supabase 管理员凭据。
