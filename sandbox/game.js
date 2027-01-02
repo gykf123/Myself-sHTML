@@ -25,7 +25,7 @@
     1:  { name: '草方块', top: 0, side: 1, bottom: 2, color: '#5fae37', hard: 0.9,  tool: 'shovel' },
     2:  { name: '泥土',   top: 2, side: 2, bottom: 2, color: '#91613a', hard: 0.75, tool: 'shovel' },
     3:  { name: '石头',   top: 3, side: 3, bottom: 3, color: '#8b8b8b', hard: 7.5,  tool: 'pick', drop: 9 },
-    4:  { name: '沙子',   top: 4, side: 4, bottom: 4, color: '#e3d49a', hard: 0.75, tool: 'shovel' },
+    4:  { name: '沙子',   top: 4, side: 4, bottom: 4, color: '#e3d49a', hard: 0.75, tool: 'shovel', falling: true },
     5:  { name: '原木',   top: 6, side: 5, bottom: 6, color: '#7a5730', hard: 3.0,  tool: 'axe' },
     6:  { name: '树叶',   top: 7, side: 7, bottom: 7, color: '#3f7f2c', hard: 0.35, tool: 'axe' },
     7:  { name: '木板',   top: 8, side: 8, bottom: 8, color: '#bd9152', hard: 2.0,  tool: 'axe' },
@@ -73,7 +73,9 @@
     86: { name: '水',   top: 32, side: 32, bottom: 32, color: '#3f76e4', hard: Infinity, fluid: 'water', fluidLevel: 0 },
     87: { name: '岩浆', top: 33, side: 33, bottom: 33, color: '#d45a1c', hard: Infinity, fluid: 'lava', fluidLevel: 0 },
     // 箱子：2 秒斧头，掉的是物品 68（箱子）——和床/门一样「方块号 ≠ 物品号」
-    88: { name: '箱子', top: 34, side: 35, bottom: 35, color: '#a3692f', hard: 2.0, tool: 'axe', drop: 68 }
+    88: { name: '箱子', top: 34, side: 35, bottom: 35, color: '#a3692f', hard: 2.0, tool: 'axe', drop: 68 },
+    // 沙砾：和沙子一样受重力下落（falling），挖掉时 10% 掉燧石（物品 70），否则掉自身方块
+    101: { name: '沙砾', top: 36, side: 36, bottom: 36, color: '#8a8480', hard: 0.75, tool: 'shovel', falling: true }
   };
   // 流动的水 / 岩浆：同一个方块定义，只是 fluidLevel 不同（用 id 编码等级，存档/联机不用另加字段）
   (function () {
@@ -113,7 +115,9 @@
     66: { name: '水桶',   icon: 'bucket_water', kind: 'mat' },
     67: { name: '岩浆桶', icon: 'bucket_lava', kind: 'mat' },
     // 箱子：像床/门一样是「方块类物品」，place 指向方块号 88
-    68: { name: '箱子', icon: 'chest', kind: 'bed', place: 88 }
+    68: { name: '箱子', icon: 'chest', kind: 'bed', place: 88 },
+    // 燧石：沙砾 10% 掉落（原版无时运 10%），用来合成打火石
+    70: { name: '燧石', icon: 'flint', kind: 'mat' }
   };
 
   // MC 原版武器/护甲。剑的 dmg 是「攻击伤害总值」（含徒手 1 点），剑攻速 1.6；
@@ -535,6 +539,15 @@
       if (y % 5 === 0) return mul('#8a5e2c', 0.85 + n);
       return mul('#b07a3d', 0.88 + n);
     });
+    // 36 沙砾：灰褐色碎石颗粒（大小不一的圆石子 + 缝隙阴影）
+    tilePixels(36, function (x, y) {
+      var n = hashf(x, y, 536) * 0.16;
+      var cell = hashf(x >> 1, y >> 1, 537);
+      if (cell > 0.82) return mul('#6e6864', 0.86 + n);
+      if (cell < 0.16) return mul('#a9a39d', 0.90 + n);
+      if ((x + y * 3) % 5 === 0 && cell > 0.5) return mul('#77716c', 0.86 + n);
+      return mul('#928b86', 0.86 + n);
+    });
   }
   paintAtlas();
   paintNewTiles();
@@ -750,6 +763,7 @@
             else if (r < 0.065) id = 11;
             else if (r < 0.076 && depth > 8) id = 12;
             else if (r < 0.081 && depth > 13) id = 13;
+            else if (r > 0.958 && depth <= 6) id = 101;   // 浅层零散沙砾矿囊（挖燧石的来源）
           } else if (id === 3 && isCave(ox + x, y, oz + z, h)) {
             id = 0;
           }
@@ -837,6 +851,39 @@
     if (!remote) netBlockChanged(x, y, z, id);
     // 方块变动（挖/放/流体自己流）都要把周围的流体叫醒，下一拍重算流动
     if (流体活动.size < 6000) 流体激活(x, y, z, 1);
+    // 沙/沙砾重力：新放下的下落方块自己往下掉；挖掉/换掉方块后头顶悬空的也掉下来
+    if (!落沙中) {
+      if (重力方块(id)) 让下落(x, y, z);
+      else if (y + 1 < WH && 重力方块(getBlock(x, y + 1, z))) 让下落(x, y + 1, z);
+    }
+  }
+
+  /* ---------- 重力方块（沙子 / 沙砾）：下方是空气或流体就一直往下掉 ---------- */
+  // 原版是实体逐格下落；这里同步落到底，手感上「一放就掉下去」，联机/存档照样走 setBlock。
+  // 落沙中 这个锁防止 让下落 → setBlock → 又触发 让下落 的无限递归。
+  var 落沙中 = false;
+  function 重力方块(id) { return !!(BLOCKS[id] && BLOCKS[id].falling); }
+  function 让下落(x, y, z) {
+    if (落沙中) return;
+    落沙中 = true;
+    try {
+      var top = y;
+      while (top + 1 < WH && 重力方块(getBlock(x, top + 1, z))) top++;
+      var 改了 = true, guard = 0;
+      while (改了 && guard++ < 64) {
+        改了 = false;
+        for (var yy = y; yy <= top; yy++) {
+          var id = getBlock(x, yy, z);
+          if (!重力方块(id)) continue;
+          var ny = yy;
+          while (ny > 1) {
+            var b = getBlock(x, ny - 1, z);
+            if (b === 0 || 是流体(b)) ny--; else break;
+          }
+          if (ny < yy) { setBlock(x, yy, z, 0); setBlock(x, ny, z, id); 改了 = true; }
+        }
+      }
+    } finally { 落沙中 = false; }
   }
 
   /* ---------- 流体：水 / 岩浆的流动 ---------- */
@@ -1927,6 +1974,17 @@
       g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(7, 37, 34, 2);
       return;
     }
+    if (kind === 'flint') {
+      // 燧石：深灰带棱角的石片，右下厚、左上尖 + 斜向高光
+      g.fillStyle = '#2f3033';
+      g.beginPath(); g.moveTo(24, 7); g.lineTo(38, 19); g.lineTo(35, 36); g.lineTo(17, 41); g.lineTo(9, 25); g.closePath(); g.fill();
+      g.fillStyle = '#55585e';
+      g.beginPath(); g.moveTo(24, 7); g.lineTo(38, 19); g.lineTo(27, 25); g.lineTo(16, 18); g.closePath(); g.fill();
+      g.fillStyle = '#7d8188'; g.fillRect(20, 12, 6, 5);
+      g.fillStyle = 'rgba(0,0,0,.28)';
+      g.beginPath(); g.moveTo(27, 25); g.lineTo(35, 36); g.lineTo(20, 40); g.closePath(); g.fill();
+      return;
+    }
     g.fillStyle = '#bbb'; g.fillRect(12, 12, 24, 24);
   }
   // 物品号 → 图标样式。物品号优先：16 是木棍不是床，19 是苹果不是床头。
@@ -2584,7 +2642,13 @@
         showTip('这个矿要更好的镐子才挖得出来');
       }
       if (got) {
-        dropLoot(drop, 1, hit.x, hit.y, hit.z);
+        // 沙砾：原版无时运 10% 掉燧石，否则掉沙砾方块本身
+        if (hit.id === 101) {
+          if (Math.random() < 0.10) dropLoot(70, 1, hit.x, hit.y, hit.z);
+          else dropLoot(101, 1, hit.x, hit.y, hit.z);
+        } else {
+          dropLoot(drop, 1, hit.x, hit.y, hit.z);
+        }
         // 树叶偶尔掉苹果，和原版树叶掉树苗/苹果的手感一致
         if (hit.id === 6 && Math.random() < 0.22) dropLoot(19, 1, hit.x, hit.y, hit.z);
       }
