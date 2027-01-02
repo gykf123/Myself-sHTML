@@ -75,7 +75,9 @@
     // 箱子：2 秒斧头，掉的是物品 68（箱子）——和床/门一样「方块号 ≠ 物品号」
     88: { name: '箱子', top: 34, side: 35, bottom: 35, color: '#a3692f', hard: 2.0, tool: 'axe', drop: 68 },
     // 沙砾：和沙子一样受重力下落（falling），挖掉时 10% 掉燧石（物品 70），否则掉自身方块
-    101: { name: '沙砾', top: 36, side: 36, bottom: 36, color: '#8a8480', hard: 0.75, tool: 'shovel', falling: true }
+    101: { name: '沙砾', top: 36, side: 36, bottom: 36, color: '#8a8480', hard: 0.75, tool: 'shovel', falling: true },
+    // 黑曜石：水浇岩浆源生成；必须钻石镐（tier 4）才挖得动，苦力怕炸不坏；本身是满方块、可当建材
+    102: { name: '黑曜石', top: 37, side: 37, bottom: 37, color: '#1b1124', hard: 60, tool: 'pick', needTier: 4, requiresTier: true, blastProof: true }
   };
   // 流动的水 / 岩浆：同一个方块定义，只是 fluidLevel 不同（用 id 编码等级，存档/联机不用另加字段）
   (function () {
@@ -548,6 +550,15 @@
       if ((x + y * 3) % 5 === 0 && cell > 0.5) return mul('#77716c', 0.86 + n);
       return mul('#928b86', 0.86 + n);
     });
+    // 37 黑曜石：近黑的深紫底 + 紫色玻璃状斑纹
+    tilePixels(37, function (x, y) {
+      var n = hashf(x, y, 537);
+      var g = hashf(x >> 1, y >> 1, 538);
+      if (g > 0.86) return mul('#3d2a5c', 0.9 + n * 0.2);
+      if (g < 0.14) return mul('#120c1a', 0.9 + n * 0.2);
+      if ((x + y * 2) % 7 === 0 && g > 0.55) return mul('#2a1c3f', 0.92 + n * 0.16);
+      return mul('#1d1329', 0.88 + n * 0.22);
+    });
   }
   paintAtlas();
   paintNewTiles();
@@ -909,13 +920,13 @@
   function 流体更新格(x, y, z, id, 类) {
     var 最高 = 类 === 'water' ? 7 : 4;
     var 等级 = BLOCKS[id].fluidLevel || 0;
-    // ① 水碰岩浆 → 岩浆凝成圆石（原版：水浇岩浆）
+    // ① 水碰岩浆 → 原版规则：岩浆源被水浇到 → 黑曜石；流动岩浆碰到水 → 圆石
     for (var d = 0; d < 6; d++) {
       var nx = x + 六邻[d][0], ny = y + 六邻[d][1], nz = z + 六邻[d][2];
       var nb = getBlock(nx, ny, nz);
       if (!是流体(nb) || BLOCKS[nb].fluid === 类) continue;
-      if (类 === 'lava') { setBlock(x, y, z, 9); return; }
-      setBlock(nx, ny, nz, 9);
+      if (类 === 'lava') { setBlock(x, y, z, 等级 === 0 ? 102 : 9); return; }
+      setBlock(nx, ny, nz, (BLOCKS[nb].fluidLevel || 0) === 0 ? 102 : 9);
     }
     // ② 非源方块重新算等级：上方同类＝下落水柱（等级 1），水平取「邻居等级 +1」的最小值
     if (等级 > 0) {
@@ -2591,6 +2602,12 @@
     // 换目标：进度直接归零，不能把上一块的进度带过来
     if (key !== mineKey) { mineTimer = 0; mineTickT = 0; mineKey = key; }
     var def = BLOCKS[hit.id];
+    // 黑曜石这类「硬性等级」方块：工具不够级别根本挖不动（原版必须钻石镐）
+    if (def && def.requiresTier && toolTier() < def.needTier) {
+      mineReset();
+      if (挖掘提示冷却 <= 0) { showTip(def.name + '要用' + (def.needTier >= 4 ? '钻石镐' : '更好的镐子') + '才挖得动'); 挖掘提示冷却 = 2; }
+      return;
+    }
     var need = breakSeconds(hit.id);
     if (!isFinite(need)) {
       mineReset();
@@ -3791,7 +3808,7 @@
           var id = getBlock(bx, by, bz);
           if (!id) continue;
           var def = BLOCKS[id];
-          if (!def || def.unbreakable || def.bed || def.door || def.torch) continue;
+          if (!def || def.unbreakable || def.bed || def.door || def.torch || def.blastProof) continue;
           var bdx = bx + 0.5 - cx, bdy = by + 0.5 - cy, bdz = bz + 0.5 - cz;
           var bd = Math.sqrt(bdx * bdx + bdy * bdy + bdz * bdz);
           if (bd > 方块半径 * (0.55 + Math.random() * 0.45)) continue;
