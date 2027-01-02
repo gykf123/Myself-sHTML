@@ -79,7 +79,14 @@
     // 黑曜石：水浇岩浆源生成；必须钻石镐（tier 4）才挖得动，苦力怕炸不坏；本身是满方块、可当建材
     102: { name: '黑曜石', top: 37, side: 37, bottom: 37, color: '#1b1124', hard: 60, tool: 'pick', needTier: 4, requiresTier: true, blastProof: true },
     // 火：打火石点出来；十字交叉面渲染、非固体（不挡路不挡射线）、发光 14、会灼烧玩家/生物、定时熄灭
-    103: { name: '火', top: 38, side: 38, bottom: 38, color: '#ff8c2b', hard: 0.05, fire: true, light: 14 }
+    103: { name: '火', top: 38, side: 38, bottom: 38, color: '#ff8c2b', hard: 0.05, fire: true, light: 14 },
+    // ---- 下界 ----
+    104: { name: '下界岩', top: 40, side: 40, bottom: 40, color: '#6b2b2b', hard: 2.5, tool: 'pick' },
+    105: { name: '灵魂沙', top: 41, side: 41, bottom: 41, color: '#4a3b2f', hard: 0.6, tool: 'shovel' },
+    106: { name: '萤石', top: 42, side: 42, bottom: 42, color: '#e8c35a', hard: 1.0, light: 15 },
+    107: { name: '下界石英矿', top: 43, side: 43, bottom: 43, color: '#c9b8a8', hard: 3.5, tool: 'pick', drop: 72 },
+    // 下界传送门：非固体（可穿过）、发光、不可挖（拆掉黑曜石框才会消失）
+    108: { name: '下界传送门', top: 39, side: 39, bottom: 39, color: '#8a2be2', hard: Infinity, portal: true, light: 12 }
   };
   // 流动的水 / 岩浆：同一个方块定义，只是 fluidLevel 不同（用 id 编码等级，存档/联机不用另加字段）
   (function () {
@@ -123,7 +130,9 @@
     // 燧石：沙砾 10% 掉落（原版无时运 10%），用来合成打火石
     70: { name: '燧石', icon: 'flint', kind: 'mat' },
     // 打火石：燧石 + 铁锭；右键方块点火（本作不做耐久消耗，见 REMIND）
-    71: { name: '打火石', icon: 'flint_steel', kind: 'mat' }
+    71: { name: '打火石', icon: 'flint_steel', kind: 'mat' },
+    // 下界石英：挖下界石英矿掉落
+    72: { name: '下界石英', icon: 'quartz', kind: 'mat' }
   };
 
   // MC 原版武器/护甲。剑的 dmg 是「攻击伤害总值」（含徒手 1 点），剑攻速 1.6；
@@ -192,7 +201,7 @@
   // 否则床旁边的草方块朝向床的那面会被整块砍掉，床板以上露出空洞（看着像方块消失）。
   function 邻面挡住(id) {
     var d = BLOCKS[id];
-    return !!(d && !d.bed && !d.door && !d.torch && !d.fluid && !d.fire);
+    return !!(d && !d.bed && !d.door && !d.torch && !d.fluid && !d.fire && !d.portal);
   }
 
   var SKINS = [
@@ -584,6 +593,49 @@
         }
       }
     })();
+    // 39 下界传送门：紫色漩涡条纹（配半透明网格，自发光感）
+    tilePixels(39, function (x, y) {
+      var n = hashf(x, y, 539);
+      var sw = Math.sin((x * 0.55 + y * 0.8) + Math.sin(y * 0.45) * 1.6);
+      if (sw > 0.62) return mul('#d28cff', 0.95 + n * 0.15);
+      if (sw > 0.15) return mul('#9a4bdc', 0.92 + n * 0.18);
+      if (sw < -0.55) return mul('#4a168c', 0.92 + n * 0.16);
+      return mul('#6f2cb8', 0.9 + n * 0.2);
+    });
+    // 40 下界岩：暗红肉块状纹理 + 深色血管
+    tilePixels(40, function (x, y) {
+      var n = hashf(x, y, 540);
+      var cell = hashf(x >> 1, y >> 1, 541);
+      if (cell > 0.84) return mul('#8f3a37', 0.9 + n * 0.18);
+      if (cell < 0.15) return mul('#4d1c1c', 0.88 + n * 0.2);
+      if ((x * 2 + y) % 9 === 0 && cell > 0.45) return mul('#3d1616', 0.9 + n * 0.16);
+      return mul('#6b2a2a', 0.86 + n * 0.22);
+    });
+    // 41 灵魂沙：灰褐底 + 深色凹陷（原版那种一张张脸似的暗坑）
+    tilePixels(41, function (x, y) {
+      var n = hashf(x, y, 542) * 0.16;
+      var cell = hashf(x >> 2, y >> 2, 543);
+      if (cell > 0.62 && ((x & 3) === 1 || (x & 3) === 2) && ((y & 3) === 1 || (y & 3) === 2)) return mul('#2e2620', 0.88 + n);
+      if (cell < 0.2) return mul('#6a5745', 0.9 + n);
+      return mul('#4f4033', 0.88 + n);
+    });
+    // 42 萤石：金黄晶簇（自发光，整体画得亮）
+    tilePixels(42, function (x, y) {
+      var n = hashf(x, y, 544);
+      var blob = hashf(x >> 1, y >> 1, 545);
+      if (blob > 0.78) return mul('#fff2b0', 0.95 + n * 0.1);
+      if (blob > 0.42) return mul('#f1cb63', 0.9 + n * 0.16);
+      if (blob < 0.16) return mul('#a8772d', 0.9 + n * 0.14);
+      return mul('#d8a944', 0.88 + n * 0.18);
+    });
+    // 43 下界石英矿：下界岩底 + 白色石英斑
+    tilePixels(43, function (x, y) {
+      var n = hashf(x, y, 546) * 0.18;
+      var q = hashf(x >> 1, y >> 1, 547);
+      if (q > 0.8) return mul('#f1ece4', 0.95 + n * 0.1);
+      if (q > 0.68 && hashf(x, y, 548) > 0.35) return mul('#cdbfae', 0.92 + n * 0.12);
+      return mul('#6b2a2a', 0.86 + n * 0.2);
+    });
   }
   paintAtlas();
   paintNewTiles();
@@ -658,7 +710,10 @@
   var edits = new Map();  // 玩家改动： "cx,cz" -> Map(index -> id)
   var saveDirty = false;
 
-  function ckey(cx, cz) { return cx + ',' + cz; }
+  // 维度：0=主世界，1=下界。两个维度共用 chunks / edits / 箱子 三张表，靠 key 前缀 "N:" 区分，
+  // 这样存档（edits 键原样序列化）、箱子、联机方块同步都不用改协议；切换维度时把区块缓存清空重建即可。
+  var dim = 0;
+  function ckey(cx, cz) { return (dim ? 'N:' : '') + cx + ',' + cz; }
 
   function vnoise(x, z, s) {
     var xi = Math.floor(x), zi = Math.floor(z);
@@ -777,10 +832,53 @@
     }
   }
 
+  // 下界区块：下界岩洞厅 —— 地板 20±5、洞顶 41±3，y≤11 岩浆海，顶挂萤石团，地板有灵魂沙/沙砾滩，
+  // 下界岩里嵌下界石英矿；偶尔从洞顶/洞底长岩柱。没有天空光（buildMesh 里 dim===1 时把 skyMap 清零）。
+  function genNetherChunk(c) {
+    var ox = c.cx * CH, oz = c.cz * CH;
+    for (var z = 0; z < CH; z++) {
+      for (var x = 0; x < CH; x++) {
+        var wx = ox + x, wz = oz + z;
+        // 地板：常规 20±5；低频噪声的低洼大盆地再往下压成岩浆海（约 y=6..10），洞顶 41±3
+        var basin = vnoise(wx * 0.018, wz * 0.018, 303);
+        var floorH = 22 + (vnoise(wx * 0.045, wz * 0.045, 301) - 0.5) * 8 + (vnoise(wx * 0.13, wz * 0.13, 307) - 0.5) * 2.5;
+        if (basin > 0.56) floorH -= (basin - 0.56) * 70;
+        floorH = Math.max(6, Math.min(33, Math.floor(floorH)));
+        var ceilH = 41 + (vnoise(wx * 0.05, wz * 0.05, 311) - 0.5) * 6;
+        ceilH = Math.floor(ceilH);
+        if (ceilH < floorH + 6) ceilH = Math.min(WH - 2, floorH + 6);
+        if (ceilH > WH - 2) ceilH = WH - 2;
+        for (var y = 0; y < WH; y++) {
+          var id = 0;
+          if (y === 0 || y === WH - 1) id = 14;
+          else if (y <= floorH) {
+            id = 104;
+            if (y === floorH) {
+              var sn = vnoise(wx * 0.09, wz * 0.09, 331);
+              if (sn > 0.63) id = 105;            // 灵魂沙滩
+              else if (sn < 0.20) id = 101;       // 沙砾滩
+            } else if (worldHash(wx, y * 29 + wz, 341) < 0.022) id = 107;   // 下界石英矿
+          } else if (y >= ceilH) {
+            id = 104;
+            if (y <= ceilH + 3 && vnoise3(wx * 0.16, y * 0.22, wz * 0.16, 351) > 0.70) id = 106;   // 洞顶萤石团
+          } else {
+            if (vnoise3(wx * 0.075, y * 0.11, wz * 0.075, 361) > 0.735) id = 104;  // 岩柱 / 钟乳
+            if (id === 0 && y <= 11) id = 87;       // 岩浆海
+          }
+          c.data[x + z * CH + y * CH * CH] = id;
+        }
+      }
+    }
+    var e = edits.get(ckey(c.cx, c.cz));
+    if (e) e.forEach(function (v, idx) { if (idx < c.data.length) c.data[idx] = v; });
+    c.dirty = true;
+  }
+
   function genChunk(c) {
     // 起床战争是空岛竞技场：区块生成器直接产出虚空，游戏里再造岛。
     // 不这样做的话玩家一走动，streamChunks 就会把带树带草的普通地形重新生成回来。
     if (BW.on) { c.dirty = true; return; }
+    if (dim === 1) { genNetherChunk(c); return; }
     var ox = c.cx * CH, oz = c.cz * CH;
     for (var z = 0; z < CH; z++) {
       for (var x = 0; x < CH; x++) {
@@ -892,6 +990,8 @@
       if (重力方块(id)) 让下落(x, y, z);
       else if (y + 1 < WH && 重力方块(getBlock(x, y + 1, z))) 让下落(x, y + 1, z);
     }
+    // 拆掉黑曜石框 → 相邻的传送门方块整片消失（原版：破坏框架即破坏传送门）
+    if (oldId === 102 && !remote) 清除相邻传送门(x, y, z);
   }
 
   /* ---------- 重力方块（沙子 / 沙砾）：下方是空气或流体就一直往下掉 ---------- */
@@ -1329,7 +1429,7 @@
         }
       }
     }
-    var skyMap = buildSkyLight(data);
+    var skyMap = dim === 1 ? new Uint8Array(CH * CH * WH) : buildSkyLight(data);
     var lightMap = null;
     if (torches.length) {
       lightMap = new Uint8Array(CH * CH * WH);
@@ -1378,8 +1478,8 @@
             火几何(x, y, z, ox, oz, tint, P, U, C);
             continue;
           }
-          if (def.fluid) {
-            // 流体：只画朝空气/不同流体的面；与水同类相邻的面不画（水里不会一片片叠面）
+          if (def.portal || def.fluid) {
+            // 传送门 / 流体：走半透明网格 mesh2，只画朝空气/不同类的面
             for (var f2 = 0; f2 < 6; f2++) {
               var F2 = FACES[f2];
               var nx2 = x + F2.d[0], ny2 = y + F2.d[1], nz2 = z + F2.d[2];
@@ -1389,17 +1489,18 @@
               } else {
                 nb2 = getBlock(ox + nx2, ny2, oz + nz2);
               }
-              if (nb2 && (邻面挡住(nb2) || (BLOCKS[nb2] && BLOCKS[nb2].fluid === def.fluid))) continue;
+              if (nb2 && (邻面挡住(nb2) || (BLOCKS[nb2] && BLOCKS[nb2].fluid === def.fluid && def.fluid) || (def.portal && BLOCKS[nb2] && BLOCKS[nb2].portal))) continue;
               var tileF = F2.d[1] > 0 ? def.top : (F2.d[1] < 0 ? def.bottom : def.side);
               var uf0 = (tileF % ATLAS_N) * du, vf0 = ((tileF / ATLAS_N) | 0) * du;
               var uf1 = uf0 + du, vf1 = vf0 + du;
               var fsky2 = skyMap[rowBase + x];
               if (nx2 >= 0 && nx2 < CH && nz2 >= 0 && nz2 < CH && ny2 >= 0 && ny2 < WH) {
                 var nliF = nx2 + nz2 * CH + ny2 * CH * CH;
-                if (!data[nliF] || (BLOCKS[data[nliF]] && BLOCKS[data[nliF]].fluid)) fsky2 = skyMap[nliF];
+                if (!data[nliF] || (BLOCKS[data[nliF]] && (BLOCKS[data[nliF]].fluid || BLOCKS[data[nliF]].portal))) fsky2 = skyMap[nliF];
               }
-              var lightF = 0.14 + 0.86 * (fsky2 / 15);
+              var lightF = (dim === 1 ? 0.26 : 0.14) + 0.86 * (fsky2 / 15);
               if (def.fluid === 'lava') lightF = Math.max(lightF, 0.95);   // 岩浆自己发光
+              if (def.portal) lightF = 0.92;                                // 传送门自发光
               var shF = F2.s * tint * lightF;
               for (var tf = 0; tf < 6; tf++) {
                 var kf = TRI[tf];
@@ -1434,7 +1535,7 @@
               var nli = nx + nz * CH + ny * CH * CH;
               if (!data[nli]) faceSky = skyMap[nli];
             }
-            var light = 0.10 + 0.90 * (faceSky / 15);
+            var light = (dim === 1 ? 0.26 : 0.10) + 0.90 * (faceSky / 15);
             if (lightMap) {
               var tl = lightMap[rowBase + x];
               if (tl > 0) {
@@ -1741,6 +1842,19 @@
 
   // 按当前时刻算出亮度、天空色，写到场景与方块材质上
   function applyTime() {
+    // 下界：没有昼夜和日月星，暗红雾气；亮度靠 buildMesh 的底光 + 萤石/岩浆/火/传送门发光
+    if (dim === 1) {
+      skyNow.setHex(0x2a0a08);
+      if (scene.background && scene.background.copy) scene.background.copy(skyNow);
+      if (scene.fog) { scene.fog.color.setHex(0x3a120e); }
+      blockMat.color.setRGB(1, 0.97, 0.94);
+      clouds.visible = false;
+      sun.visible = false; moon.visible = false;
+      stars.material.opacity = 0;
+      isNight = false;
+      return;
+    }
+    clouds.visible = true;
     // tod:0=日出 0.25=正午 0.5=日落 0.75=午夜，用 sin 才是这个相位
     var y = Math.sin(tod * Math.PI * 2);
     var day = smooth01((y + 0.18) / 0.52);        // 0=全黑，1=全亮
@@ -1813,8 +1927,8 @@
       for (var z = z0; z <= z1; z++) {
         for (var x = x0; x <= x1; x++) {
           var b = getBlock(x, y, z);
-          // 打开的门不挡路；火把、水、岩浆、火原版都是非固体方块，也不该挡路或托住玩家
-          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch || BLOCKS[b].fluid || BLOCKS[b].fire))) return true;
+          // 打开的门不挡路；火把、水、岩浆、火、传送门原版都是非固体方块，也不该挡路或托住玩家
+          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch || BLOCKS[b].fluid || BLOCKS[b].fire || BLOCKS[b].portal))) return true;
         }
       }
     }
@@ -2050,6 +2164,16 @@
       g.fillStyle = '#7d8188'; g.fillRect(20, 12, 6, 5);
       g.fillStyle = 'rgba(0,0,0,.28)';
       g.beginPath(); g.moveTo(27, 25); g.lineTo(35, 36); g.lineTo(20, 40); g.closePath(); g.fill();
+      return;
+    }
+    if (kind === 'quartz') {
+      // 下界石英：白色六棱小晶体 + 灰色切面
+      g.fillStyle = '#f0ebe2';
+      g.beginPath(); g.moveTo(24, 6); g.lineTo(36, 17); g.lineTo(36, 34); g.lineTo(24, 42); g.lineTo(12, 34); g.lineTo(12, 17); g.closePath(); g.fill();
+      g.fillStyle = '#d6cabb';
+      g.beginPath(); g.moveTo(24, 6); g.lineTo(36, 17); g.lineTo(24, 22); g.lineTo(12, 17); g.closePath(); g.fill();
+      g.fillStyle = '#fffdf8'; g.fillRect(20, 11, 4, 20);
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.moveTo(24, 22); g.lineTo(36, 34); g.lineTo(24, 42); g.closePath(); g.fill();
       return;
     }
     if (kind === 'flint_steel') {
@@ -2486,9 +2610,9 @@
     var face = [0, 0, 0], t = 0, guard = 0;
     while (t <= maxD && guard++ < 128) {
       var b = getBlock(x, y, z);
-      // 默认穿透水/岩浆/火（不能挖、也不能对着它们放方块）；空桶装水时传 includeFluid=true 只认流体
+      // 默认穿透水/岩浆/火/传送门（不能挖、也不能对着它们放方块）；空桶装水时传 includeFluid=true 只认流体
       var bd = BLOCKS[b];
-      if (b && (includeFluid ? !!(bd && bd.fluid) : !(bd && (bd.fluid || bd.fire)))) {
+      if (b && (includeFluid ? !!(bd && bd.fluid) : !(bd && (bd.fluid || bd.fire || bd.portal)))) {
         return { x: x, y: y, z: z, nx: face[0], ny: face[1], nz: face[2], dist: t, id: b };
       }
       if (tMaxX < tMaxY && tMaxX < tMaxZ) {
@@ -3048,10 +3172,169 @@
     }
   }
 
+  /* ---------- 下界传送门 ---------- */
+  var 传送计时 = 0, 传送冷却 = 0;
+  function 是传送门(id) { return !!(BLOCKS[id] && BLOCKS[id].portal); }
+
+  // 以 (ix,iy,iz) 为「内部最下面一排的某格」，沿 X 或 Z 找一圈黑曜石框：
+  // 内宽 2..21、内高 3..21，底/顶/左/右四边全是黑曜石（四角可以缺，和原版一样）
+  function 找传送门框架(ix, iy, iz) {
+    for (var a = 0; a < 2; a++) {
+      var dx = a === 0 ? 1 : 0, dz = a === 0 ? 0 : 1;
+      var sx = ix, sz = iz, g = 0;
+      while (g++ < 24) {
+        var px = sx - dx, pz = sz - dz;
+        var pb = getBlock(px, iy - 1, pz), pc = getBlock(px, iy, pz);
+        if (pb === 102 && (pc === 0 || pc === 108)) { sx = px; sz = pz; } else break;
+      }
+      var w = 0, h = -1, ok = true;
+      while (w < 22) {
+        var cx = sx + dx * w, cz = sz + dz * w;
+        if (getBlock(cx, iy - 1, cz) !== 102) break;
+        var c0 = getBlock(cx, iy, cz);
+        if (c0 !== 0 && c0 !== 108) break;
+        var hh = 0;
+        while (hh < 22) {
+          var v = getBlock(cx, iy + hh, cz);
+          if (v !== 0 && v !== 108) break;
+          hh++;
+        }
+        if (hh < 3 || hh > 21) { ok = false; break; }
+        if (h < 0) h = hh; else if (h !== hh) { ok = false; break; }
+        w++;
+      }
+      if (!ok || w < 2 || w > 21) continue;
+      var good = true, i;
+      for (i = 0; i < w && good; i++) if (getBlock(sx + dx * i, iy + h, sz + dz * i) !== 102) good = false;
+      for (i = 0; i < h && good; i++) {
+        if (getBlock(sx - dx, iy + i, sz - dz) !== 102) good = false;
+        if (getBlock(sx + dx * w, iy + i, sz + dz * w) !== 102) good = false;
+      }
+      if (!good) continue;
+      return { x: sx, y: iy, z: sz, w: w, h: h, dx: dx, dz: dz };
+    }
+    return null;
+  }
+
+  // 打火石点黑曜石：黑曜石是框架底边 → 它正上方那格就是内部最下面一排
+  function 点燃传送门(x, y, z) {
+    var iy = y + 1;
+    if (getBlock(x, iy, z) !== 0) return false;
+    var 框 = 找传送门框架(x, iy, z);
+    if (!框) return false;
+    for (var i = 0; i < 框.w; i++) {
+      for (var j = 0; j < 框.h; j++) setBlock(框.x + 框.dx * i, 框.y + j, 框.z + 框.dz * i, 108);
+    }
+    showTip('下界传送门已点亮：站进去 4 秒即可穿越');
+    sfx(220, 0.4, 'sine', 0.1);
+    return true;
+  }
+
+  // 黑曜石框被拆：相邻传送到门方块就整片连通地消掉
+  function 清除相邻传送门(x, y, z) {
+    var 种子 = null;
+    for (var dx = -1; dx <= 1 && !种子; dx++) for (var dy = -1; dy <= 1 && !种子; dy++) for (var dz = -1; dz <= 1; dz++) {
+      if (是传送门(getBlock(x + dx, y + dy, z + dz))) { 种子 = [x + dx, y + dy, z + dz]; break; }
+    }
+    if (!种子) return;
+    var 队 = [种子], 见 = {};
+    见[种子.join(',')] = 1;
+    while (队.length) {
+      var b = 队.pop();
+      if (!是传送门(getBlock(b[0], b[1], b[2]))) continue;
+      setBlock(b[0], b[1], b[2], 0);
+      for (var d = 0; d < 6; d++) {
+        var nx = b[0] + 六邻[d][0], ny = b[1] + 六邻[d][1], nz = b[2] + 六邻[d][2];
+        var k = nx + ',' + ny + ',' + nz;
+        if (!见[k] && 是传送门(getBlock(nx, ny, nz))) { 见[k] = 1; 队.push([nx, ny, nz]); }
+      }
+    }
+  }
+
+  // 在目标维度（当前 dim）找 64 格内已存在的传送门（从 edits 里查 108，不用生成区块），没有就现建一个
+  function 找已有传送门(tx, tz) {
+    var pre = dim ? 'N:' : '';
+    var best = null, bestD = 64 * 64;
+    edits.forEach(function (m, k) {
+      if (pre === '') { if (k.indexOf('N:') === 0) return; }
+      else if (k.indexOf(pre) !== 0) return;
+      var parts = k.slice(pre.length).split(',');
+      var cx = +parts[0], cz = +parts[1];
+      m.forEach(function (v, idx) {
+        if (v !== 108) return;
+        var lx = idx % CH, lz = Math.floor(idx / CH) % CH, yy = Math.floor(idx / (CH * CH));
+        var wx = cx * CH + lx, wz = cz * CH + lz;
+        var d = (wx - tx) * (wx - tx) + (wz - tz) * (wz - tz);
+        if (d < bestD || (d === bestD && best && yy < best.y)) { bestD = d; best = { x: wx, y: yy, z: wz }; }
+      });
+    });
+    return best;
+  }
+
+  function 建造到达传送门(tx, tz) {
+    var cx = Math.floor(tx / CH), cz = Math.floor(tz / CH);
+    ensureChunk(cx, cz); ensureChunk(cx + 1, cz); ensureChunk(cx - 1, cz); ensureChunk(cx, cz + 1); ensureChunk(cx, cz - 1);
+    var baseY, ix, iz, yy;
+    if (dim === 1) {
+      // 下界：从 y=36 往下找「实心且上 4 格是空」的洞底，找不到就用 22
+      var gy = -1;
+      for (var y = 36; y > 10; y--) {
+        if (getBlock(tx, y, tz) && !getBlock(tx, y + 1, tz) && !getBlock(tx, y + 2, tz) &&
+            !getBlock(tx, y + 3, tz) && !getBlock(tx, y + 4, tz)) { gy = y; break; }
+      }
+      baseY = gy > 0 ? Math.min(40, gy + 1) : 22;
+    } else {
+      baseY = Math.max(4, Math.min(WH - 7, surfaceH(tx, tz) + 1));
+    }
+    // 清出 5 宽 × 5 深 × 6 高 的空间，并把 baseY-1 铺成黑曜石站台
+    for (ix = -2; ix <= 2; ix++) for (iz = -2; iz <= 2; iz++) {
+      for (yy = baseY; yy <= baseY + 5 && yy < WH; yy++) {
+        if (getBlock(tx + ix, yy, tz + iz) !== 0) setBlock(tx + ix, yy, tz + iz, 0);
+      }
+      if (baseY - 1 > 0) setBlock(tx + ix, baseY - 1, tz + iz, 102);
+    }
+    // 4 宽 × 5 高的门框（沿 X 方向），内部 2×3 填传送门
+    var x0 = tx - 2, z0 = tz;
+    for (ix = 0; ix < 4; ix++) for (yy = 0; yy < 5; yy++) {
+      var edge = ix === 0 || ix === 3 || yy === 0 || yy === 4;
+      setBlock(x0 + ix, baseY + yy, z0, edge ? 102 : 108);
+    }
+    return { x: x0 + 1, y: baseY + 1, z: z0 };
+  }
+
+  // 穿越维度：主世界 ↔ 下界。坐标按原版 8:1 换算（主世界 x/z ÷ 8 进下界，× 8 回主世界）
+  function 传送维度() {
+    var 目 = dim === 0 ? 1 : 0;
+    var 从主 = dim === 0;
+    var 目标x = 从主 ? Math.floor(P.pos.x / 8) : Math.floor(P.pos.x * 8);
+    var 目标z = 从主 ? Math.floor(P.pos.z / 8) : Math.floor(P.pos.z * 8);
+    chunks.forEach(function (c) { disposeChunk(c); });
+    chunks.clear();
+    流体活动.clear();
+    火堆.clear();
+    mobs.forEach(function (m) { scene.remove(m.obj); });
+    mobs.length = 0;
+    loots.forEach(function (L) { scene.remove(L.m); });
+    loots.length = 0;
+    dim = 目;
+    var 落点 = 找已有传送门(目标x, 目标z);
+    if (!落点) 落点 = 建造到达传送门(目标x, 目标z);
+    P.pos.set(落点.x + 0.5, 落点.y + 0.05, 落点.z + 0.5);
+    P.vel.set(0, 0, 0);
+    fallStartY = null; jumpStarted = false;
+    传送计时 = 0; 传送冷却 = 4;
+    for (var i = 0; i < 60; i++) streamChunks(P.pos.x, P.pos.z);
+    applyTime();
+    showTip(目 === 1 ? '穿过下界传送门，来到了下界' : '穿过下界传送门，回到了主世界');
+    sfx(180, 0.5, 'sine', 0.1);
+    saveDirty = true;
+    renderVitals();
+  }
+
   /* ---------- 箱子：27 格存储（键 "x,y,z" → 27 个格子） ---------- */
   var 箱子 = new Map();
   var 开着的箱子 = null;      // {x,y,z}
-  function 箱子键(x, y, z) { return x + ',' + y + ',' + z; }
+  function 箱子键(x, y, z) { return (dim ? 'N:' : '') + x + ',' + y + ',' + z; }
   function 箱子数据(x, y, z, 建) {
     var k = 箱子键(x, y, z);
     var a = 箱子.get(k);
@@ -3686,6 +3969,7 @@
   }
 
   function trySpawnMob() {
+    if (dim === 1) return;      // 下界不刷主世界怪（下界生物未做，见 REMIND）
     if (mobs.length >= (isNight ? 9 : 6)) return;
     var 地下 = P.pos.y < surfaceH(Math.floor(P.pos.x), Math.floor(P.pos.z)) - 5;
     for (var attempt = 0; attempt < 12; attempt++) {
@@ -4781,6 +5065,16 @@
       火伤计时 += dt;
       if (火伤计时 >= 0.5) { 火伤计时 = 0; damagePlayer(1, undefined, undefined, { 持续: true }); }
     } else 火伤计时 = 0;
+    // 下界传送门：站在传送门方块里 4 秒 → 切换维度（刚到 4 秒冷却，防止卡在门里来回传）
+    if (传送冷却 > 0) 传送冷却 -= dt;
+    var 门内 = 是传送门(getBlock(Math.floor(P.pos.x), Math.floor(P.pos.y + 0.1), Math.floor(P.pos.z))) ||
+               是传送门(getBlock(Math.floor(P.pos.x), Math.floor(P.pos.y + 1.4), Math.floor(P.pos.z)));
+    if (门内 && !BW.on) {
+      if (传送冷却 <= 0) {
+        传送计时 += dt;
+        if (传送计时 >= 4) { 传送计时 = 0; 传送维度(); return; }
+      }
+    } else 传送计时 = 0;
   }
 
   /* ===================== 11. 玩家更新 ===================== */
@@ -6690,6 +6984,7 @@
         armorDur: { head: armorDur.head, chest: armorDur.chest, legs: armorDur.legs, feet: armorDur.feet },
         bedSpawn: bedSpawn,
         tod: Math.round(tod * 10000) / 10000,
+        dim: dim,
         ach: achGot,
         chests: 序列化箱子()
       };
@@ -6715,6 +7010,7 @@
       if (!obj || !obj.edits) return null;
       edits.clear();
       if (obj.seedText) 世界种子(obj.seedText);
+      dim = (obj.dim === 1) ? 1 : 0;
       // 兼容 v5 的数字皮肤；v6 存的是对象
       var sv = obj.skin;
       if (typeof sv === 'number') {
@@ -6779,6 +7075,7 @@
     edits.clear();
     箱子.clear();
     火堆.clear();
+    dim = 0;
     chunks.forEach(function (c) { disposeChunk(c); });
     chunks.clear();
     mobs.forEach(function (m) { scene.remove(m.obj); });
@@ -6913,6 +7210,7 @@
     var t = String(text || '').trim().slice(0, 32);
     if (!t || t === WORLD.seedText) return;
     世界种子(t);
+    dim = 0;
     chunks.forEach(function (c) { disposeChunk(c); });
     chunks.clear();
     for (var i = 0; i < 50; i++) streamChunks(P.pos.x, P.pos.z);
@@ -6926,6 +7224,7 @@
   function 载入公共世界(seed) {
     edits.clear();
     NET.netEdits.clear();
+    dim = 0;
     var t = String(seed || '').trim().slice(0, 32) || 'FESUI';
     世界种子(t);
     chunks.forEach(function (c) { disposeChunk(c); });
@@ -8580,7 +8879,7 @@
         onGround: P.onGround, edits: ec,
         hot: hotbarIndex, invN: inv.reduce(function (a, x) { return a + (x ? x.n : 0); }, 0),
         sprint: sprinting, sneak: input.sneak,
-        hp: hp, food: food, dead: dead
+        hp: hp, food: food, dead: dead, dim: dim
       };
     },
     inv: function () { return inv.map(function (x) { return x ? [x.id, x.n] : 0; }); },
@@ -8759,6 +9058,7 @@
     sleeping: function () { return !!睡觉动画; },
     seed: function () { return WORLD.seedText; },
     setSeed: function (t, regen) { applySeed(t, regen !== false); return WORLD.seedText; },
+    dim: function () { return dim; },
     craft: function (i) { craftRecipe(i); return inv.map(function (x) { return x ? [x.id, x.n] : 0; }); },
     recipes: function () { return RECIPES; },
     // 调试/自动化：起床战争状态与结算/重置
