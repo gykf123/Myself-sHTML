@@ -3029,11 +3029,35 @@
     showTip('睡了一觉，天亮了 · 生命 +6');
   }
 
+  // 下界用床：原版里下界/末地没有昼夜，床一用就炸（苦笑不得的经典死法）。
+  // 威力 5（苦力怕 3），床本身直接没（不掉落），炸坑 + 溅出几团火
+  function 床炸了(hit) {
+    var c = 床中心(hit.x, hit.y, hit.z);
+    var n = 同床另一半(hit.x, hit.y, hit.z);
+    setBlock(hit.x, hit.y, hit.z, 0);
+    if (n) setBlock(hit.x + n.x, hit.y, hit.z + n.z, 0);
+    showTip('下界没有黑夜，床直接炸了！');
+    placeCooldown = 0.8;
+    sfx(120, 0.42, 'sawtooth', 0.16);
+    vibrate([60, 40, 120]);
+    爆炸(c.x, c.y + 0.2, c.z, 5);
+    // 爆炸带火：坑里挑几处空地铺上火（原版床爆炸也会点火）
+    for (var k = 0; k < 20; k++) {
+      var fx = Math.floor(c.x + (Math.random() - 0.5) * 9);
+      var fz = Math.floor(c.z + (Math.random() - 0.5) * 9);
+      var fy = Math.floor(c.y + (Math.random() - 0.3) * 4);
+      if (fy > 1 && getBlock(fx, fy, fz) === 0) 点火(fx, fy, fz, 4 + Math.random() * 6);
+    }
+    saveDirty = true;
+  }
+
   // 睡觉：准星对着床任意一格（距离 6.5 内）时按放置键，天黑且附近没怪就躺下
   function sleepInBed() {
     var hit = currentHit();
     if (!hit || !BLOCKS[hit.id] || !BLOCKS[hit.id].bed) return false;
     if (睡觉动画) return true;
+    // 原版：下界没有昼夜，床一点就炸（威力 5，比苦力怕的 3 还狠）
+    if (dim === 1) { 床炸了(hit); return true; }
     if (!isNight) { showTip('天还亮着，等入夜再躺下'); return true; }
     var near = 0;
     for (var i = 0; i < mobs.length; i++) {
@@ -4204,8 +4228,10 @@
   // 原版苦力怕爆炸（Java）：威力 3。爆心半径 6 格（2×威力）内按距离衰减：
   //   伤害 = (f² + f) / 2 × 7 × 半径 + 1，f = 1 − 距离/半径 → 贴脸 43、约 3 格 12、6 格外 0
   // 周围方块炸出一个约 3 格的坑（越靠外越随缘），不炸基岩/床/门/火把（免得炸出半截的床、两格门）
-  function 苦力怕爆炸(x, y, z) {
-    var 爆炸威力 = 3;
+  function 苦力怕爆炸(x, y, z) { 爆炸(x, y, z, 3); }
+  // 通用爆炸，威力 3 = 苦力怕、5 = 下界床（原版床爆炸威力 5，半径 10 格，贴脸基本必死）
+  function 爆炸(x, y, z, 威力) {
+    var 爆炸威力 = 威力 || 3;
     var 半径 = 爆炸威力 * 2;          // 6 格
     var cx = x, cy = y + 0.6, cz = z;
     function 爆炸伤害(f) { return (f * f + f) / 2 * 7 * 半径 + 1; }
@@ -4231,8 +4257,8 @@
         scene.remove(m.obj); mobs.splice(i, 1);
       }
     }
-    // 爆炸炸方块：球半径 3，越靠外活的概率越高
-    var 方块半径 = 3;
+    // 爆炸炸方块：球半径 = 威力（苦力怕 3、床 5），越靠外活的概率越高
+    var 方块半径 = 爆炸威力;
     var bx0 = Math.floor(cx - 方块半径), bx1 = Math.floor(cx + 方块半径);
     var by0 = Math.max(1, Math.floor(cy - 方块半径)), by1 = Math.floor(cy + 方块半径);
     var bz0 = Math.floor(cz - 方块半径), bz1 = Math.floor(cz + 方块半径);
@@ -4981,7 +5007,24 @@
     if (dropped) { renderHotbar(); renderBag(); saveDirty = true; }
   }
 
+  // 下界死亡：原版是回主世界重生（床、出生点全在主世界）。只换维度、清临时表，
+  // 不碰 edits —— 主世界改过的方块（含已建好的传送门）都还在。
+  function 回主世界重生() {
+    chunks.forEach(function (c) { disposeChunk(c); });
+    chunks.clear();
+    流体活动.clear();
+    火堆.clear();
+    mobs.forEach(function (m) { scene.remove(m.obj); });
+    mobs.length = 0;
+    loots.forEach(function (L) { scene.remove(L.m); });
+    loots.length = 0;
+    dim = 0;
+    传送计时 = 0; 传送冷却 = 0;
+    applyTime();
+  }
+
   function respawn() {
+    if (dim === 1) 回主世界重生();
     dead = false;
     hp = MAX_HP; food = MAX_FOOD; saturation = MAX_FOOD;
     hurtTimer = 0; regenTimer = 0; starveTimer = 0; foodTimer = 0; sprintFoodTimer = 0; lastHurt = 0; 重生保护中 = false;
