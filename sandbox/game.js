@@ -77,7 +77,9 @@
     // 沙砾：和沙子一样受重力下落（falling），挖掉时 10% 掉燧石（物品 70），否则掉自身方块
     101: { name: '沙砾', top: 36, side: 36, bottom: 36, color: '#8a8480', hard: 0.75, tool: 'shovel', falling: true },
     // 黑曜石：水浇岩浆源生成；必须钻石镐（tier 4）才挖得动，苦力怕炸不坏；本身是满方块、可当建材
-    102: { name: '黑曜石', top: 37, side: 37, bottom: 37, color: '#1b1124', hard: 60, tool: 'pick', needTier: 4, requiresTier: true, blastProof: true }
+    102: { name: '黑曜石', top: 37, side: 37, bottom: 37, color: '#1b1124', hard: 60, tool: 'pick', needTier: 4, requiresTier: true, blastProof: true },
+    // 火：打火石点出来；十字交叉面渲染、非固体（不挡路不挡射线）、发光 14、会灼烧玩家/生物、定时熄灭
+    103: { name: '火', top: 38, side: 38, bottom: 38, color: '#ff8c2b', hard: 0.05, fire: true, light: 14 }
   };
   // 流动的水 / 岩浆：同一个方块定义，只是 fluidLevel 不同（用 id 编码等级，存档/联机不用另加字段）
   (function () {
@@ -119,7 +121,9 @@
     // 箱子：像床/门一样是「方块类物品」，place 指向方块号 88
     68: { name: '箱子', icon: 'chest', kind: 'bed', place: 88 },
     // 燧石：沙砾 10% 掉落（原版无时运 10%），用来合成打火石
-    70: { name: '燧石', icon: 'flint', kind: 'mat' }
+    70: { name: '燧石', icon: 'flint', kind: 'mat' },
+    // 打火石：燧石 + 铁锭；右键方块点火（本作不做耐久消耗，见 REMIND）
+    71: { name: '打火石', icon: 'flint_steel', kind: 'mat' }
   };
 
   // MC 原版武器/护甲。剑的 dmg 是「攻击伤害总值」（含徒手 1 点），剑攻速 1.6；
@@ -188,7 +192,7 @@
   // 否则床旁边的草方块朝向床的那面会被整块砍掉，床板以上露出空洞（看着像方块消失）。
   function 邻面挡住(id) {
     var d = BLOCKS[id];
-    return !!(d && !d.bed && !d.door && !d.torch && !d.fluid);
+    return !!(d && !d.bed && !d.door && !d.torch && !d.fluid && !d.fire);
   }
 
   var SKINS = [
@@ -559,6 +563,27 @@
       if ((x + y * 2) % 7 === 0 && g > 0.55) return mul('#2a1c3f', 0.92 + n * 0.16);
       return mul('#1d1329', 0.88 + n * 0.22);
     });
+    // 38 火：透明底的火苗（alphaTest 会丢弃透明像素），下宽上尖、外橙内黄
+    (function () {
+      var tx = (38 % ATLAS_N) * TILE, ty = ((38 / ATLAS_N) | 0) * TILE;
+      actx.clearRect(tx, ty, TILE, TILE);
+      for (var y = 0; y < TILE; y++) {
+        for (var x = 0; x < TILE; x++) {
+          var h = 15 - y;                          // 0 底部 .. 15 顶部
+          var wob = Math.sin(x * 0.9 + y * 0.45) * 1.3 + (hashf(x, y, 538) - 0.5) * 1.8;
+          var half = 7.4 - h * 0.46 + wob * 0.55;
+          var dx = Math.abs(x - 7.5);
+          if (dx > half || half <= 0) continue;
+          var c;
+          if (dx < half * 0.38 && h < 10) c = '#ffe27a';
+          else if (h > 12) c = '#ffc04a';
+          else if (h > 7) c = '#ff8f24';
+          else c = '#e8551a';
+          actx.fillStyle = c;
+          actx.fillRect(tx + x, ty + y, 1, 1);
+        }
+      }
+    })();
   }
   paintAtlas();
   paintNewTiles();
@@ -1196,6 +1221,32 @@
     }
   }
 
+  // 火：两片对角交叉的竖直面（原版火焰就是十字面），正反两面都出（blockMat 是单面材质）
+  function 火几何(x, y, z, ox, oz, tint, P, U, C) {
+    var du = 1 / ATLAS_N, tile = 38;
+    var u0 = (tile % ATLAS_N) * du, v0 = ((tile / ATLAS_N) | 0) * du;
+    var u1 = u0 + du, v1 = v0 + du;
+    var H = 0.96, s = Math.min(1.25, 1.08 * tint);   // 自发光：不乘天空光，保持火苗亮
+    var pairs = [
+      [[0.08, 0.08], [0.92, 0.92]],
+      [[0.92, 0.08], [0.08, 0.92]]
+    ];
+    for (var q = 0; q < 2; q++) {
+      var a = pairs[q][0], b = pairs[q][1];
+      var V = [[a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], H, b[1]], [a[0], H, a[1]]];
+      var UVs = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];
+      for (var pass = 0; pass < 2; pass++) {
+        var order = pass === 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+        for (var k = 0; k < 6; k++) {
+          var i = order[k], vv = V[i], uv = UVs[i];
+          P.push(x + vv[0], y + vv[1], z + vv[2]);
+          U.push(uv[0], uv[1]);
+          C.push(s, s, s);
+        }
+      }
+    }
+  }
+
   // 天空光：照 MC 原版做洪泛传播——露天空气格从 15 起，向上下左右六个方向
   // 逐格传、每格只 -1，能绕拐角、能顺着洞口往下渗，最多 15 格才衰减到 0。
   // 这样房间从门窗进来的光会铺满全屋，不会几格之内突然黑掉。
@@ -1274,7 +1325,7 @@
           var tid;
           if (tx >= 0 && tx < CH && tz >= 0 && tz < CH) tid = data[tx + tz * CH + ty * CH * CH];
           else tid = getBlock(ox + tx, ty, oz + tz);
-          if (是火把(tid)) torches.push([tx, ty, tz]);
+          if (BLOCKS[tid] && BLOCKS[tid].light) torches.push([tx, ty, tz, BLOCKS[tid].light]);
         }
       }
     }
@@ -1285,6 +1336,7 @@
       var R2 = TORCH_R * TORCH_R;
       for (var ti = 0; ti < torches.length; ti++) {
         var t = torches[ti];
+        var tLight = t[3] || 14;
         var x0 = Math.max(0, t[0] - TORCH_R), x1 = Math.min(CH - 1, t[0] + TORCH_R);
         var y0 = Math.max(0, t[1] - TORCH_R), y1 = Math.min(WH - 1, t[1] + TORCH_R);
         var z0 = Math.max(0, t[2] - TORCH_R), z1 = Math.min(CH - 1, t[2] + TORCH_R);
@@ -1295,7 +1347,7 @@
               var d2 = ddx * ddx + ddy * ddy + ddz * ddz;
               if (d2 > R2) continue;
               var li = lx + lz * CH + ly * CH * CH;
-              var lv = Math.round(14 * (1 - Math.sqrt(d2) / TORCH_R));
+              var lv = Math.round(tLight * (1 - Math.sqrt(d2) / TORCH_R));
               if (lv > lightMap[li]) lightMap[li] = lv;
             }
           }
@@ -1320,6 +1372,10 @@
           }
           if (def.torch) {
             火把几何(x, y, z, id, ox, oz, data, tint, P, U, C);
+            continue;
+          }
+          if (def.fire) {
+            火几何(x, y, z, ox, oz, tint, P, U, C);
             continue;
           }
           if (def.fluid) {
@@ -1757,8 +1813,8 @@
       for (var z = z0; z <= z1; z++) {
         for (var x = x0; x <= x1; x++) {
           var b = getBlock(x, y, z);
-          // 打开的门不挡路；火把、水、岩浆原版都是非固体方块，也不该挡路或托住玩家
-          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch || BLOCKS[b].fluid))) return true;
+          // 打开的门不挡路；火把、水、岩浆、火原版都是非固体方块，也不该挡路或托住玩家
+          if (b && !(BLOCKS[b] && (BLOCKS[b].open || BLOCKS[b].torch || BLOCKS[b].fluid || BLOCKS[b].fire))) return true;
         }
       }
     }
@@ -1994,6 +2050,19 @@
       g.fillStyle = '#7d8188'; g.fillRect(20, 12, 6, 5);
       g.fillStyle = 'rgba(0,0,0,.28)';
       g.beginPath(); g.moveTo(27, 25); g.lineTo(35, 36); g.lineTo(20, 40); g.closePath(); g.fill();
+      return;
+    }
+    if (kind === 'flint_steel') {
+      // 打火石：左边 C 形钢片 + 右下燧石 + 中间火星
+      g.strokeStyle = '#b9bcc2'; g.lineWidth = 6; g.lineCap = 'round';
+      g.beginPath(); g.arc(21, 20, 12, Math.PI * 0.62, Math.PI * 1.75); g.stroke();
+      g.fillStyle = '#d9dce2'; g.beginPath(); g.arc(14, 30, 4.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#2f3033';
+      g.beginPath(); g.moveTo(30, 20); g.lineTo(41, 28); g.lineTo(37, 40); g.lineTo(25, 40); g.lineTo(23, 29); g.closePath(); g.fill();
+      g.fillStyle = '#5c5f66'; g.beginPath(); g.moveTo(30, 20); g.lineTo(41, 28); g.lineTo(31, 31); g.closePath(); g.fill();
+      g.fillStyle = '#ffd24a';
+      g.beginPath(); g.arc(26, 18, 3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ff8c2b'; g.fillRect(22, 12, 2, 5); g.fillRect(29, 11, 2, 4);
       return;
     }
     g.fillStyle = '#bbb'; g.fillRect(12, 12, 24, 24);
@@ -2417,8 +2486,9 @@
     var face = [0, 0, 0], t = 0, guard = 0;
     while (t <= maxD && guard++ < 128) {
       var b = getBlock(x, y, z);
-      // 默认穿透水/岩浆（不能挖、也不能对着水放方块）；空桶装水时传 includeFluid=true
-      if (b && (includeFluid || !(BLOCKS[b] && BLOCKS[b].fluid))) {
+      // 默认穿透水/岩浆/火（不能挖、也不能对着它们放方块）；空桶装水时传 includeFluid=true 只认流体
+      var bd = BLOCKS[b];
+      if (b && (includeFluid ? !!(bd && bd.fluid) : !(bd && (bd.fluid || bd.fire)))) {
         return { x: x, y: y, z: z, nx: face[0], ny: face[1], nz: face[2], dist: t, id: b };
       }
       if (tMaxX < tMaxY && tMaxX < tMaxZ) {
@@ -2911,6 +2981,73 @@
     return true;
   }
 
+  /* ---------- 打火石 & 火 ---------- */
+  var 火堆 = new Map();          // "x,y,z" -> 剩余秒数
+  var 火蔓延计时 = 0;
+  function 可燃方块(id) {
+    return id === 5 || id === 6 || id === 7 || id === 15 || id === 16 || id === 19 ||
+      (id >= 20 && id <= 27) || (id >= 76 && id <= 81) || id === 88;
+  }
+  function 点火(x, y, z, 秒) {
+    if (getBlock(x, y, z) !== 0) return false;
+    var 下 = y > 0 ? getBlock(x, y - 1, z) : 0;
+    if (!下 || !邻面挡住(下)) return false;      // 火要点在实心方块顶上
+    setBlock(x, y, z, 103);
+    火堆.set(x + ',' + y + ',' + z, 秒 || (6 + Math.random() * 8));
+    return true;
+  }
+  function 用打火石(slot) {
+    var hit = currentHit();
+    if (!hit) { showTip('对着方块使用打火石'); return false; }
+    // 黑曜石框架：点燃下界传送门（框架成型才成功；否则当普通黑曜石照常点火）
+    if (hit.id === 102 && typeof 点燃传送门 === 'function' && 点燃传送门(hit.x, hit.y, hit.z)) {
+      placeCooldown = PLACE_COOLDOWN; sfx(420, 0.2, 'sine', 0.1); saveDirty = true; swing(); return true;
+    }
+    // 点方块顶面 → 火在方块上方；点侧面 → 火在相邻格（下面要有实心方块）
+    var tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
+    var ok = 点火(tx, ty, tz);
+    if (!ok && hit.ny === 0) ok = 点火(hit.x, hit.y + 1, hit.z);
+    if (!ok) { showTip('这里点不着火'); return false; }
+    placeCooldown = PLACE_COOLDOWN;
+    sfx(520, 0.08, 'square', 0.07);
+    sfx(180, 0.12, 'triangle', 0.05);
+    swing();
+    saveDirty = true;
+    return true;
+  }
+  var 火四邻 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  function 更新火(dt) {
+    if (!火堆.size) return;
+    var 灭 = [];
+    火堆.forEach(function (t, k) {
+      var p = k.split(','), x = +p[0], y = +p[1], z = +p[2];
+      if (getBlock(x, y, z) !== 103) { 灭.push(k); return; }
+      // 下面没支撑 / 变成流体 → 灭；旁边有水 → 浇灭
+      var 下 = getBlock(x, y - 1, z);
+      if (!下 || 下 === 103 || 是流体(下)) { 灭.push(k); setBlock(x, y, z, 0); return; }
+      for (var d = 0; d < 4; d++) {
+        if (是水(getBlock(x + 火四邻[d][0], y, z + 火四邻[d][1]))) { 灭.push(k); setBlock(x, y, z, 0); return; }
+      }
+      t -= dt;
+      if (t <= 0) { 灭.push(k); setBlock(x, y, z, 0); return; }
+      火堆.set(k, t);
+    });
+    for (var i = 0; i < 灭.length; i++) 火堆.delete(灭[i]);
+    // 蔓延：每 1.2 秒一拍，火旁边有可燃方块就在它上方点一把新火
+    火蔓延计时 += dt;
+    if (火蔓延计时 < 1.2) return;
+    火蔓延计时 = 0;
+    var keys = Array.from(火堆.keys()).slice(0, 120);
+    for (var j = 0; j < keys.length; j++) {
+      if (Math.random() > 0.22) continue;
+      var q = keys[j].split(','), fx = +q[0], fy = +q[1], fz = +q[2];
+      var dir = 火四邻[Math.floor(Math.random() * 4)];
+      var bx = fx + dir[0], bz = fz + dir[1];
+      if (可燃方块(getBlock(bx, fy, bz)) && getBlock(bx, fy + 1, bz) === 0) 点火(bx, fy + 1, bz, 5 + Math.random() * 6);
+      else if (可燃方块(getBlock(bx, fy - 1, bz)) && getBlock(bx, fy, bz) === 0) 点火(bx, fy, bz, 5 + Math.random() * 6);
+    }
+  }
+
   /* ---------- 箱子：27 格存储（键 "x,y,z" → 27 个格子） ---------- */
   var 箱子 = new Map();
   var 开着的箱子 = null;      // {x,y,z}
@@ -3010,6 +3147,8 @@
     }
     // 铁桶 / 水桶 / 岩浆桶：单独走一套（舀 / 倒），不参与普通放置
     if (slot.id === 65 || slot.id === 66 || slot.id === 67) return 用桶(slot);
+    // 打火石：右键方块点火（不消耗物品）
+    if (slot.id === 71) return 用打火石(slot);
     // 物品号和方块号是两套：床是物品 27、方块 16，这里要换成方块号再放
     var 放哪个 = slot.id;
     if (ITEMS[slot.id] && ITEMS[slot.id].place) 放哪个 = ITEMS[slot.id].place;
@@ -3738,6 +3877,17 @@
       animateMob(m, dt, Math.hypot(m.dx, m.dz));
       m.obj.position.set(m.pos.x, m.pos.y, m.pos.z);
       m.obj.rotation.y = Math.atan2(P.pos.x - m.pos.x, P.pos.z - m.pos.z);
+      // 站在火里：每 0.5 秒 1 点灼烧
+      if (getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.3), Math.floor(m.pos.z)) === 103) {
+        m.烧 = (m.烧 || 0) + dt;
+        if (m.烧 >= 0.5) {
+          m.烧 = 0; m.hp -= 1; m.hurt = 0.2;
+          if (m.hp <= 0) {
+            spawnParticles(m.pos.x, m.pos.y + 0.4, m.pos.z, (MOB_TYPES[m.kind] && MOB_TYPES[m.kind].part) || '#76cf4f', 12);
+            scene.remove(m.obj); mobs.splice(i, 1); continue;
+          }
+        }
+      } else m.烧 = 0;
 
       // 联机：房主统一判定怪物对远端玩家的伤害
       if (NET.on && NET.host) {
@@ -4244,6 +4394,7 @@
   var hp = MAX_HP, food = MAX_FOOD, saturation = MAX_FOOD;
   var hurtTimer = 0, regenTimer = 0, starveTimer = 0, foodTimer = 0, sprintFoodTimer = 0;
   var 岩浆伤计时 = 0;
+  var 火伤计时 = 0;
   var lastHurt = 0;          // 上次受伤的原始伤害（受击后伤害免疫「差值」机制用）
   var 重生保护中 = false;    // respawn() 设的 1.2s 重生保护：整段无视伤害（旧行为）
   var dead = false;
@@ -4426,7 +4577,9 @@
     // 原版「受击后伤害免疫」(Wiki 伤害页)：0.5 秒（10 刻）内再次受伤，只结算
     // 比上次伤害高的那部分差值；差值 ≤0 就完全忽略（也不产生击退、不重置计时）。
     // 重生保护(hurtTimer=1.2)沿用旧行为：整段无敌。
-    if (hurtTimer > 0) {
+    if (另 && 另.持续) {
+      // 火焰等持续环境伤害：不吃 0.5 秒受击免疫，也不刷新免疫窗口（否则每 0.5 秒 1 点会被上次的 1 点挡掉）
+    } else if (hurtTimer > 0) {
       if (重生保护中) return;
       var 这次 = n;
       var 上次 = lastHurt;
@@ -4621,6 +4774,13 @@
       岩浆伤计时 += dt;
       if (岩浆伤计时 >= 0.5) { 岩浆伤计时 = 0; damagePlayer(4); }
     } else 岩浆伤计时 = 0;
+    // 火焰灼烧：站在火里每 0.5 秒 1 点
+    var 脚火 = getBlock(Math.floor(P.pos.x), Math.floor(P.pos.y + 0.1), Math.floor(P.pos.z)) === 103;
+    var 头火 = getBlock(Math.floor(P.pos.x), Math.floor(P.pos.y + 1.4), Math.floor(P.pos.z)) === 103;
+    if (脚火 || 头火) {
+      火伤计时 += dt;
+      if (火伤计时 >= 0.5) { 火伤计时 = 0; damagePlayer(1, undefined, undefined, { 持续: true }); }
+    } else 火伤计时 = 0;
   }
 
   /* ===================== 11. 玩家更新 ===================== */
@@ -5293,7 +5453,8 @@
     // 加一把铁斧后，木头只吃斧子倍率、石头吃镐子倍率，两条工具线不重叠加成。
     { out: [28, 1], need: [[22, 3], [16, 2]],          desc: '铁斧：砍原木 1 秒，比徒手 3 秒快 3 倍' },
     { out: [65, 1], need: [[22, 3]],                   desc: '铁桶：3 铁锭。对着水源/岩浆源用 ← 装满，对着方块用 ← 倒出来' },
-    { out: [68, 1], need: [[7, 8]],                    desc: '箱子：8 块木板。放下后对着它按使用键打开存东西' }
+    { out: [68, 1], need: [[7, 8]],                    desc: '箱子：8 块木板。放下后对着它按使用键打开存东西' },
+    { out: [71, 1], need: [[70, 1], [22, 1]],          desc: '打火石：燧石 + 铁锭。右键方块点火；点黑曜石框架点亮下界传送门' }
   ];
 
   // 起床战争禁用工作台合成：原版 BW 不给玩家凭木板造工作台，
@@ -5363,7 +5524,8 @@
     // 3 行，正好对应原版「门必须在工作台合成」。
     { out: [29, 1], shape: ['XX', 'XX', 'XX'], key: { X: 7 }, desc: '木门：6 块木板，工作台合成' },
     { out: [65, 1], shape: ['X X', ' X '], key: { X: 22 }, desc: '铁桶：3 铁锭摆 V 字' },
-    { out: [68, 1], shape: ['XXX', 'X X', 'XXX'], key: { X: 7 }, desc: '箱子：8 块木板围一圈' }
+    { out: [68, 1], shape: ['XXX', 'X X', 'XXX'], key: { X: 7 }, desc: '箱子：8 块木板围一圈' },
+    { out: [71, 1], shape: ['I ', ' F'], key: { I: 22, F: 70 }, desc: '打火石：铁锭在左上、燧石在右下（2×2 也能合）' }
   ];
   // 背包里的合成是 2×2，工作台才是 3×3，两边各自保存摆法
   // MC 原版武器/护甲配方：剑是「刃刃柄」，斧是 2×2 加柄，护甲按原版剪裁。
@@ -6616,6 +6778,7 @@
     } catch (e) { }
     edits.clear();
     箱子.clear();
+    火堆.clear();
     chunks.forEach(function (c) { disposeChunk(c); });
     chunks.clear();
     mobs.forEach(function (m) { scene.remove(m.obj); });
@@ -8130,6 +8293,7 @@
     updateLoots(dt);
     updateParticles(dt);
     if (input.started) 流体步进(dt);   // 水/岩浆流动
+    if (input.started) 更新火(dt);      // 火焰熄灭/蔓延/浇水熄灭
     bwTick(dt);   // 起床战争：资源点收集
     // 昼夜：死亡时时间也继续走，重生后不会停在原地
     // 起床战争是固定白天的竞技场，不跑昼夜（进入时 bwEnter 已把 tod 设成正午并 applyTime）
